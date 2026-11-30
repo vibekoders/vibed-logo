@@ -12,7 +12,7 @@ import { languages, strings, translate } from '../src/i18n.js';
 import { run } from '../src/interpreter.js';
 import { MAX_LINK_LENGTH, shareLink } from '../src/share.js';
 import { toSVG } from '../src/svg.js';
-import { fakeAddress, fakeClipboard, fakeDocument, fakeStorage } from './fake-dom.js';
+import { fakeAddress, fakeAnimationFrames, fakeClipboard, fakeDocument, fakeStorage } from './fake-dom.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const html = read('index.html');
@@ -30,12 +30,14 @@ let instance = 0;
 // 'blocked' for a browser where reading localStorage throws. url is the page's address
 // (page.address: location, history and the URLs replaceState put there; page.followLink(url)
 // plays following a link to url in the same tab) and clipboard the navigator.clipboard
-// (null for a browser without one).
+// (null for a browser without one). page.frames plays the browser's animation frames
+// (fakeAnimationFrames: page.frames.frame(time) runs the waiting requestAnimationFrame callbacks).
 async function openPage({ storage = fakeStorage(), url, clipboard = fakeClipboard() } = {}) {
   const page = fakeDocument();
   page.storage = storage;
   page.address = fakeAddress(url);
   page.clipboard = clipboard;
+  page.frames = fakeAnimationFrames();
   const windowListeners = [];
   page.followLink = (link) => {
     page.address.go(link);
@@ -62,6 +64,8 @@ async function openPage({ storage = fakeStorage(), url, clipboard = fakeClipboar
   globalThis.location = page.address.location;
   globalThis.history = page.address.history;
   globalThis.addEventListener = (type, listener) => windowListeners.push([type, listener]);
+  globalThis.requestAnimationFrame = page.frames.requestAnimationFrame;
+  globalThis.cancelAnimationFrame = page.frames.cancelAnimationFrame;
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard } });
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
@@ -80,6 +84,8 @@ async function openPage({ storage = fakeStorage(), url, clipboard = fakeClipboar
     delete globalThis.location;
     delete globalThis.history;
     delete globalThis.addEventListener;
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
     Object.defineProperty(globalThis, 'navigator', navigator);
   }
   page.moveToDisplay = (ratio) => {
@@ -1430,4 +1436,276 @@ test('Examples is a button in the header, styled like the others, whose menu dro
   assert.match(css, /\.gallery-menu \{[^}]*position: relative;/);
   assert.match(css, /\.gallery \{[^}]*position: absolute;[^}]*z-index: \d+;/, 'over the editor and the drawing');
   assert.match(css, /\.gallery\[hidden\] \{[^}]*display: none;/);
+});
+
+// --- The animation (#16) ---
+
+const speedButton = (page, speed) => page.document.querySelector(`[data-speed="${speed}"]`);
+// The heading of the latest turtle, in degrees, from the canvas rotation (minus the heading).
+const turtleHeading = (canvas) => (-lastFrame(canvas).find(([n]) => n === 'rotate')[1] * 180) / Math.PI + 0;
+// Plays animation frames at fps from start (ms) until the replay ends, at most limit of them, and
+// fails if the replay is still waiting for a frame then. Returns the lines drawn in each frame.
+function playToEnd(page, { start = 0, fps = 60, limit = 100 } = {}) {
+  const seen = [];
+  for (let frame = 0; frame < limit && page.frames.waiting() > 0; frame++) {
+    page.frames.frame(start + (frame * 1000) / fps);
+    seen.push(lines(page.canvas));
+  }
+  assert.equal(page.frames.waiting(), 0, `the replay ends within ${limit} frames and leaves none queued`);
+  return seen;
+}
+
+test('at slow speed, Run replays the drawing state by state, five a second, then shows the result', async () => {
+  const page = await openPage();
+  page.layout();
+  speedButton(page, 'slow').click();
+  page.editor.value = 'fd 10 rt 90 fd 10';
+  page.run.click();
+  assert.deepEqual(lines(page.canvas), [], 'the turtle starts at home on an empty drawing');
+  assert.deepEqual(turtleAt(page.canvas), [0, 0]);
+  assert.equal(page.status.textContent, 'Rajzol a teknős…');
+
+  page.frames.frame(1000);
+  page.frames.frame(1199);
+  assert.deepEqual(lines(page.canvas), [], 'the first state comes 200 ms after the first frame');
+  page.frames.frame(1200);
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 10]]);
+  assert.deepEqual(turtleAt(page.canvas), [0, 10]);
+  assert.equal(turtleHeading(page.canvas), 0);
+  page.frames.frame(1400);
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 10]]);
+  assert.equal(turtleHeading(page.canvas), 90, 'the turn is a step of its own');
+  assert.equal(page.status.textContent, 'Rajzol a teknős…');
+  page.frames.frame(1600);
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 10], [0, 10, 10, 10]]);
+  assert.deepEqual(turtleAt(page.canvas), [10, 10]);
+  assert.equal(page.status.textContent, 'Kész!');
+  assert.equal(page.frames.waiting(), 0, 'the animation is over');
+});
+
+test('the speed switch offers slow, fast and instant in the header, instant chosen, in the UI language', async () => {
+  const page = await openPage();
+  const group = speedButton(page, 'slow').parentNode;
+  assert.equal(group.getAttribute('role'), 'group');
+  assert.ok(page.document.querySelector('header').querySelectorAll('[data-speed]').length === 3, 'in the header');
+  assert.deepEqual(group.querySelectorAll('[data-speed]').map((b) => [b.textContent, b.getAttribute('aria-pressed')]),
+    [['Lassan', 'false'], ['Gyorsan', 'false'], ['Azonnal', 'true']]);
+  assert.equal(group.getAttribute('aria-label'), 'Sebesség');
+  assert.equal(speedButton(page, 'slow').getAttribute('title'), 'A teknős lépésről lépésre rajzol');
+
+  speedButton(page, 'fast').click();
+  assert.deepEqual(group.querySelectorAll('[data-speed]').map((b) => b.getAttribute('aria-pressed')), ['false', 'true', 'false']);
+  languageButton(page, 'en').click();
+  assert.deepEqual(group.querySelectorAll('[data-speed]').map((b) => b.textContent), ['Slow', 'Fast', 'Instant']);
+  assert.equal(group.getAttribute('aria-label'), 'Speed');
+  assertPageIn(page, 'en');
+  assert.match(css, /\.speed-switch,\n\.lang-switch \{[^}]*display: inline-flex;/, 'styled like the language switch');
+  assert.match(css, /\.speed-switch button\[aria-pressed="true"\],\n\.lang-switch button\[aria-pressed="true"\] \{/);
+});
+
+test('at instant speed Run draws the result at once and asks for no animation frames', async () => {
+  const page = await openPage();
+  page.editor.value = 'fd 10 rt 90 fd 10';
+  page.run.click();
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 10], [0, 10, 10, 10]]);
+  assert.equal(page.status.textContent, 'Kész!');
+  assert.equal(page.frames.waiting(), 0);
+});
+
+test('at fast speed the replay shows a hundred states a second, at most one a frame, and ends with the same drawing as instant', async () => {
+  const page = await openPage();
+  page.layout();
+  page.editor.value = 'repeat 4 [fd 50 rt 90]';
+  page.run.click();
+  const instant = lines(page.canvas);
+  speedButton(page, 'fast').click();
+  page.run.click();
+  assert.deepEqual(lines(page.canvas), []);
+  page.frames.frame(0);
+  page.frames.frame(5);
+  assert.deepEqual(lines(page.canvas), [], 'no state before 10 ms');
+  page.frames.frame(16);
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 50]], 'one state in 10 ms');
+  assert.equal(turtleHeading(page.canvas), 0);
+  page.frames.frame(33);
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 50]], 'the turn, not three states at once');
+  assert.equal(turtleHeading(page.canvas), 90);
+  page.frames.frame(1000);
+  assert.equal(lines(page.canvas).length, 2, 'one state even after a long frame');
+  playToEnd(page, { start: 1016, limit: 10 });
+  assert.deepEqual(lines(page.canvas), instant);
+  assert.equal(page.status.textContent, 'Kész!');
+});
+
+test('at fast speed and 60 frames a second, every state shows: the line appears before cs erases it', async () => {
+  const page = await openPage();
+  page.layout();
+  speedButton(page, 'fast').click();
+  page.editor.value = 'rt 90 fd 40 cs';
+  page.run.click();
+  const seen = playToEnd(page, { limit: 10 });
+  assert.ok(seen.some((drawing) => drawing.length === 1 && drawing[0].join() === '0,0,40,0'), 'the line shows in a frame');
+  assert.deepEqual(seen.at(-1), [], 'then cs erases it');
+  assert.equal(page.status.textContent, 'Kész!');
+});
+
+// The heading after rt 1 repeated: how many states the replay has shown.
+const turns = (page) => Math.round(turtleHeading(page.canvas));
+
+test('at fast speed a 120 Hz screen shows about a hundred states a second, a 60 Hz one sixty', async () => {
+  for (const [fps, perSecond] of [[120, 100], [60, 60]]) {
+    const page = await openPage();
+    page.layout();
+    speedButton(page, 'fast').click();
+    page.editor.value = 'repeat 150 [rt 1]';
+    page.run.click();
+    for (let frame = 0; frame <= fps; frame++) page.frames.frame((frame * 1000) / fps);
+    assert.ok(Math.abs(turns(page) - perSecond) <= 1, `${fps} Hz: ${turns(page)} states in a second, not ${perSecond}`);
+    playToEnd(page, { start: 1000 + 1000 / fps, fps, limit: 200 });
+    assert.equal(turns(page), 150);
+    assert.equal(page.status.textContent, 'Kész!');
+  }
+});
+
+test('an error shows in the status line when the replay reaches its end, with the lines before it', async () => {
+  const page = await openPage();
+  speedButton(page, 'slow').click();
+  page.editor.value = 'fd 10\nfd [10]';
+  page.run.click();
+  page.status.click();
+  assert.equal(page.status.textContent, 'Rajzol a teknős…');
+  assert.equal(page.status.classList.contains('error'), false);
+  assert.equal(page.editor.selectionStart, page.editor.value.length, 'nothing to click yet');
+  page.frames.frame(0);
+  page.frames.frame(200);
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 10]]);
+  assert.match(page.status.textContent, /^2\. sor: /);
+  assert.equal(page.status.classList.contains('error'), true);
+});
+
+test('Share during a replay that ends in an error: the clickable error shows when the replay ends', async () => {
+  const page = await openPage();
+  speedButton(page, 'slow').click();
+  page.editor.value = 'fd 10\nfd [10]';
+  page.run.click();
+  page.frames.frame(0);
+  await clickShare(page);
+  assert.equal(page.status.textContent, strings.hu.shareCopied);
+  page.frames.frame(200);
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 10]]);
+  assert.match(page.status.textContent, /^2\. sor: /);
+  assert.equal(page.status.classList.contains('error'), true);
+  page.status.click();
+  assert.equal(page.editor.value.slice(page.editor.selectionStart, page.editor.selectionEnd), 'fd [10]', 'clicking it selects the line');
+});
+
+test('Share during a replay, the clipboard answering after it ends in an error: the clickable error stays', async () => {
+  let answer;
+  const clipboard = { texts: [], writeText: (text) => new Promise((resolve) => { clipboard.texts.push(text); answer = resolve; }) };
+  const page = await openPage({ clipboard });
+  speedButton(page, 'slow').click();
+  page.editor.value = 'fd 10\nfd [10]';
+  page.run.click();
+  page.frames.frame(0);
+  await clickShare(page);
+  page.frames.frame(200);
+  assert.match(page.status.textContent, /^2\. sor: /);
+  answer();
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(clipboard.texts.length, 1, 'the link is copied');
+  assert.match(page.status.textContent, /^2\. sor: /, 'the error is not replaced');
+  assert.equal(page.status.classList.contains('error'), true);
+  page.status.click();
+  assert.equal(page.editor.value.slice(page.editor.selectionStart, page.editor.selectionEnd), 'fd [10]');
+});
+
+test('Share during a replay, Run again, the clipboard answering after the new replay ends in an error: the error stays', async () => {
+  let answer;
+  const clipboard = { texts: [], writeText: (text) => new Promise((resolve) => { clipboard.texts.push(text); answer = resolve; }) };
+  const page = await openPage({ clipboard });
+  speedButton(page, 'slow').click();
+  page.editor.value = 'fd 10 fd 10';
+  page.run.click();
+  page.frames.frame(0);
+  await clickShare(page);
+  page.editor.value = 'fd 10\nfd [10]';
+  page.run.click();
+  page.frames.frame(1000);
+  page.frames.frame(1200);
+  assert.match(page.status.textContent, /^2\. sor: /);
+  answer();
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(clipboard.texts.length, 1, 'the link is copied');
+  assert.match(page.status.textContent, /^2\. sor: /, 'the error is not replaced');
+  assert.equal(page.status.classList.contains('error'), true);
+});
+
+test('running again stops the replay and starts the new one', async () => {
+  const page = await openPage();
+  speedButton(page, 'slow').click();
+  page.editor.value = 'fd 10 fd 10 fd 10';
+  page.run.click();
+  page.frames.frame(0);
+  page.frames.frame(200);
+  page.editor.value = 'rt 90 fd 20';
+  page.run.click();
+  assert.equal(page.frames.waiting(), 1, 'one replay, not two');
+  assert.deepEqual(lines(page.canvas), [], 'the new replay starts from home');
+  page.frames.frame(1000);
+  page.frames.frame(1200);
+  page.frames.frame(1400);
+  assert.deepEqual(lines(page.canvas), [[0, 0, 20, 0]]);
+  assert.equal(page.frames.waiting(), 0);
+});
+
+test('editing stops the replay where it is: the drawing stays, also after a resize, and the status shows the result', async () => {
+  const page = await openPage();
+  page.layout();
+  speedButton(page, 'slow').click();
+  page.editor.value = 'fd 10 fd 10 fd 10';
+  page.run.click();
+  page.frames.frame(0);
+  page.frames.frame(200);
+  page.frames.frame(400);
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 10], [0, 10, 0, 20]]);
+  page.editor.value += ' rt 90';
+  page.editor.dispatch('input');
+  assert.equal(page.frames.waiting(), 0, 'no more frames');
+  assert.equal(page.status.textContent, 'Kész!');
+  page.canvas.resize(200, 120);
+  page.layout();
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 10], [0, 10, 0, 20]], 'the step it stopped at, drawn again');
+  assert.deepEqual(turtleAt(page.canvas), [0, 20]);
+});
+
+test('switching to instant during a replay shows the whole drawing at once; fast speeds it up', async () => {
+  const page = await openPage();
+  speedButton(page, 'slow').click();
+  page.editor.value = 'fd 10 fd 10 fd 10 fd 10';
+  page.run.click();
+  page.frames.frame(0);
+  page.frames.frame(200);
+  speedButton(page, 'fast').click();
+  page.frames.frame(210);
+  page.frames.frame(220);
+  assert.equal(lines(page.canvas).length, 3, 'two more states in 20 ms');
+  speedButton(page, 'instant').click();
+  assert.equal(lines(page.canvas).length, 4);
+  assert.equal(page.status.textContent, 'Kész!');
+  assert.equal(page.frames.waiting(), 0);
+});
+
+test('switching from fast to slow during a replay: the turtle waits for the slow step, it does not move on the next frame', async () => {
+  const page = await openPage();
+  speedButton(page, 'fast').click();
+  page.editor.value = 'repeat 20 [rt 1]';
+  page.run.click();
+  for (let frame = 0; frame <= 2; frame++) page.frames.frame((frame * 1000) / 60);
+  const before = turns(page);
+  assert.equal(before, 2, 'two states at 60 Hz');
+  speedButton(page, 'slow').click();
+  page.frames.frame((3 * 1000) / 60);
+  assert.equal(turns(page), before, 'no state on the next frame');
+  for (let frame = 4; frame <= 14; frame++) page.frames.frame((frame * 1000) / 60);
+  assert.equal(turns(page), before + 1, 'the next state 200 ms after the switch');
 });

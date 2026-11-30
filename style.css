@@ -105,7 +105,9 @@ body {
 .gallery-item:hover { background: var(--paper); }
 .gallery-item:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
 
-/* The HU / EN switch: two buttons in one pill, the current language filled. */
+/* The HU / EN switch: two buttons in one pill, the current language filled; the speed
+   switch (slow, fast, instant) looks the same. */
+.speed-switch,
 .lang-switch {
   display: inline-flex;
   background: var(--panel);
@@ -114,6 +116,7 @@ body {
   overflow: hidden;
 }
 
+.speed-switch button,
 .lang-switch button {
   font: inherit;
   font-size: 0.85rem;
@@ -125,11 +128,13 @@ body {
   cursor: pointer;
 }
 
+.speed-switch button[aria-pressed="true"],
 .lang-switch button[aria-pressed="true"] {
   color: #fff;
   background: var(--accent);
 }
 
+.speed-switch button:focus-visible,
 .lang-switch button:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
 
 .title {

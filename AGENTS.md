@@ -12,7 +12,7 @@ choices are in `DECISIONS.md` and are binding unless an issue says otherwise.
 ## Architecture
 
 ```
-source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, segments, output, error }
+source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, segments, output, error, states }
                          ▲               │                      │
                     commands.js      turtle.js              render.js ─► <canvas>
 ```
@@ -35,8 +35,10 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   command table (no `run`); the parser recognises them by `id`. An unknown command is
   `unknownCommand` with `params.suggestion`, the closest primitive or procedure name
   (`closestName()` in `src/names.js`), when one is close enough.
-- `src/interpreter.js`: `run(source, { maxSteps, random })` → `{ turtle: { x, y, heading, visible },
-  segments, output, error }`; `output` is the array of lines `print` wrote. Input types (`number`, `word`, `list`, `boolean`) are checked at run time; a
+- `src/interpreter.js`: `run(source, { maxSteps, random, states })` → `{ turtle: { x, y, heading, visible },
+  segments, output, error, states }`; `output` is the array of lines `print` wrote; `states` is the
+  turtle's `TurtleStates` for replaying the drawing, or `null` with `states: false` (instant drawing,
+  nothing recorded). Input types (`number`, `word`, `list`, `boolean`) are checked at run time; a
   `word` input takes a quoted word or a number, a `boolean` input the word `true` or `false` in
   any case (else `notABoolean`). Comparisons report the words `true`/`false`. `random` is a
   function like `Math.random` (default); tests pass `seededRandom(seed)` from the same module
@@ -53,7 +55,10 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   Infix operators are syntax, not primitives: they are not in the command table and are not
   steps; their errors use the operator as `params.name`.
 - `src/turtle.js`: turtle state, its pen, and the segments `{ x1, y1, x2, y2, color, width }`
-  it draws; `color` is a colour `id` from `src/colors.js`, which only `render.js` (canvas) and
+  it draws; `TurtleStates`, one state per move, turn, `cs`, `ht` and `st`, packed in typed arrays
+  (a segment range into the turtle's `trail`, never a copy), `states.at(i)` → `{ turtle, segments }`,
+  the shape `render()` draws; a new command that moves, turns or shows the turtle must record one
+  through a `Turtle` method. `color` is a colour `id` from `src/colors.js`, which only `render.js` (canvas) and
   `svg.js` (SVG export) turn into CSS, both through that shared palette.
 - `src/commands.js`: the command table, `foldName()` (from `src/names.js`) and `findCommand()`;
   also `groups` (the reference's groups, each titled by the i18n key `group<Name>`, e.g.
@@ -87,8 +92,9 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   y flipped, white background, cropped with `SVG_MARGIN`). `render(canvas, result, options)`
   takes `{ size, background, showTurtle }` for pictures drawn off the page (the PNG export).
 - `src/render.js` (canvas) and `src/app.js` (UI wiring) are the only browser-only modules.
-  `app.js` reads `document`, `localStorage`, `location`, `history` and `navigator.clipboard`
-  once, at load, so the tests can hand it fakes.
+  `app.js` reads `document`, `localStorage`, `location`, `history`, `navigator.clipboard` and
+  `requestAnimationFrame` / `cancelAnimationFrame` once, at load, so the tests can hand it fakes.
+  Its speed switch (slow, fast, instant) replays `states` with `requestAnimationFrame`.
 
 ## Rules
 
@@ -123,7 +129,8 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 - `render.js` and `app.js` are tested in Node with the fake DOM and recording canvas context
   in `test/fake-dom.js` (`test/render.test.js`, `test/app.test.js`); the fake DOM is built
   from the real `index.html`, `fakeStorage()` stands in for `localStorage`, `fakeAddress(url)`
-  for `location` and `history`, and `fakeClipboard()` for `navigator.clipboard`; repository files are
+  for `location` and `history`, `fakeClipboard()` for `navigator.clipboard` and
+  `fakeAnimationFrames()` for `requestAnimationFrame` (`frame(time)` runs the waiting callbacks); repository files are
   checked as plain text in `test/repo.test.js`. No browser or test dependencies.
 
 ## Language reference

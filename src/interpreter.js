@@ -1,5 +1,7 @@
 // run(source) executes a whole program from a clean state and returns
-// { turtle, segments, output, error }; output holds the lines print wrote, in order.
+// { turtle, segments, output, error, states }; output holds the lines print wrote, in order,
+// and states the turtle's states for replaying the drawing (TurtleStates in turtle.js), or
+// null when run with { states: false }, which skips recording them (the instant drawing).
 // A syntax error means nothing runs; a runtime error keeps what was drawn before it.
 // A run may call at most maxSteps primitives and procedures, so an endless loop stops with
 // tooLong; procedures and instruction lists may run at most MAX_DEPTH inside each other, so
@@ -36,14 +38,15 @@ export function seededRandom(seed) {
 }
 
 // random is a function giving numbers from 0 (included) to 1 (excluded), as Math.random does.
-export function run(source, { maxSteps = MAX_STEPS, random = Math.random } = {}) {
+export function run(source, { maxSteps = MAX_STEPS, random = Math.random, states = true } = {}) {
   // A mistake in how run() is called is the developer's, not the child's: no LogoError.
   if (typeof random !== 'function') throw new TypeError(`random must be a function, not ${random}`);
+  if (typeof states !== 'boolean') throw new TypeError(`states must be true or false, not ${states}`);
   if (typeof maxSteps !== 'number') throw new TypeError(`maxSteps must be a number, not ${maxSteps}`);
   if (!Number.isSafeInteger(maxSteps) || maxSteps < 0) {
     throw new RangeError(`maxSteps must be a nonnegative safe integer, not ${maxSteps}`);
   }
-  const turtle = new Turtle();
+  const turtle = new Turtle({ record: states });
   // bodies maps each instruction list value to its parsed instructions, for runList;
   // listValues maps each instruction list node to its value, built once per run.
   const bodies = new WeakMap();
@@ -82,7 +85,7 @@ export function run(source, { maxSteps = MAX_STEPS, random = Math.random } = {})
     if (!(e instanceof LogoError)) throw e;
     error = e;
   }
-  return { turtle: turtle.state(), segments: turtle.segments, output: ctx.output, error };
+  return { turtle: turtle.state(), segments: turtle.segments, output: ctx.output, error, states: turtle.states };
 }
 
 function runInstructions(instructions, ctx) {

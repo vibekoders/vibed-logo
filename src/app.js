@@ -1,6 +1,7 @@
 // UI wiring: the editor (kept in localStorage as the child types, or opened from a link), Open,
 // Save and Share, PNG and SVG (the drawing as a picture), the Run button (and Ctrl+Enter anywhere on the page), the status line
-// (clicking an error selects its line), the output panel, the canvas, the HU / EN switch and
+// (clicking an error selects its line), the output panel, the canvas (drawn at once or replayed
+// step by step, by the speed switch), the HU / EN switch and
 // the command reference (Commands), whose Try it runs an example, and the example gallery
 // (Examples), whose menu loads and runs a ready-made drawing the same way.
 // Every UI string comes from i18n.js: index.html marks where each goes (data-i18n,
@@ -41,6 +42,7 @@ const picture = document.createElement('canvas');
 const createElement = document.createElement.bind(document);
 const root = document.documentElement;
 const languageButtons = document.querySelectorAll('[data-lang]');
+const speedButtons = document.querySelectorAll('[data-speed]');
 // The elements whose text, or one of whose attributes, is a UI string; the markup is static.
 const textElements = document.querySelectorAll('[data-i18n]');
 const attributeElements = ['title', 'aria-label']
@@ -68,9 +70,11 @@ function storedLanguage() {
 
 let lang = storedLanguage();
 
-// The page's address and the clipboard, read once like the elements above.
+// The page's address, the clipboard and the animation frames, read once like the elements above.
 const { location, history } = globalThis;
 const clipboard = globalThis.navigator?.clipboard;
+const requestFrame = globalThis.requestAnimationFrame?.bind(globalThis);
+const cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis);
 
 // The editor starts with the program in the link that opened the page (#code=...) or else
 // with the program kept from the last visit or, on a first visit, with the welcome program
@@ -94,6 +98,7 @@ function setAddress(url) {
 function followLink() {
   const text = programFromHash(location.hash);
   if (text === null) return;
+  stopAnimation();
   saveTyped();
   openSequence++;
   editor.value = text;
@@ -113,6 +118,7 @@ const SAVE_DELAY = 500;
 let saveTimer = null;
 
 function saveSoon() {
+  stopAnimation();
   forgetDraft();
   leaveLink();
   openSequence++;
@@ -152,6 +158,7 @@ async function openChosenFile() {
     notice = { key: 'openFailed', params: { name: file.name } };
   } else {
     notice = null;
+    stopAnimation();
     leaveLink();
     forgetDraft();
     editor.value = text;
@@ -209,27 +216,38 @@ function saveTyped() {
 async function share() {
   const text = editor.value;
   const link = shareLink(location.href, text);
+  // Should the replay running now end in an error while the clipboard answers, the error stays
+  // (see finishAnimation); a run started meanwhile has the status line to itself.
+  const replaying = animation !== null;
+  const shareRun = runs;
   if (text.trim() === '') {
     notice = { key: 'shareEmpty' };
   } else if (link.length > MAX_LINK_LENGTH) {
     notice = { key: 'shareTooLong' };
   } else {
+    let copied = true;
     try {
       await clipboard.writeText(link);
-      notice = { key: 'shareCopied' };
     } catch {
       // Typed while the clipboard answered: that link is out of date.
       if (editor.value !== text) return;
       setAddress(link);
       linkInAddress = true;
-      notice = { key: 'shareNotCopied' };
+      copied = false;
     }
+    if (runs !== shareRun) return;
+    notice = { key: copied ? 'shareCopied' : 'shareNotCopied' };
+    if (replaying && !animation && result.error) notice = null;
   }
   showStatus();
 }
 
 let result = run('');
 let ran = false;
+// How many times Run was pressed: tells a Share answered after a newer run.
+let runs = 0;
+// The drawing with the turtle at home, where a replay starts.
+const blank = result;
 // A message about a file that could not be opened or about Share, { key, params }, shown in
 // the status line until the next run, file or share.
 let notice = null;
@@ -237,8 +255,8 @@ let notice = null;
 // The status line: a hint before the first run, then the last run's result, in the UI
 // language. An error can be clicked (or chosen with Tab and Enter) to select its line.
 function showStatus() {
-  if (notice) {
-    status.textContent = translate(lang, notice.key, notice.params);
+  if (notice || animation) {
+    status.textContent = notice ? translate(lang, notice.key, notice.params) : translate(lang, 'statusDrawing');
     status.classList.remove('error');
     status.removeAttribute('tabindex');
     status.removeAttribute('title');
@@ -277,7 +295,7 @@ function selectLine(line) {
 }
 
 function selectErrorLine() {
-  if (notice || !ran || !result.error) return;
+  if (notice || animation || !ran || !result.error) return;
   // The reference covers the editor: close it so the selected line shows.
   if (referenceOpen) setReferenceOpen(false);
   selectLine(result.error.line);
@@ -406,6 +424,7 @@ function forgetDraft() {
 // the example's run) and closes the reference so it shows.
 function backToProgram() {
   if (draft === null) return;
+  stopAnimation();
   editor.value = draft.text;
   fileName = draft.fileName;
   if (location.href !== draft.address) setAddress(draft.address);
@@ -451,17 +470,103 @@ function switchLanguage(newLang) {
   showLanguage();
 }
 
+// The speed switch: instant draws the run's result at once (its turtle states are not even
+// recorded); slow and fast replay the states, so many a second but at most one a frame, with
+// requestAnimationFrame.
+// The status line says the turtle is drawing until the replay ends. Running again, or a change
+// of the program (typing, a file, a link, Back to my program), stops a replay where it is, and
+// the status line shows the run's result. Switching the speed during a replay goes on at the
+// new speed; instant shows the result at once.
+const SPEEDS = { slow: 5, fast: 100, instant: Infinity };
+let speed = 'instant';
+// What the canvas shows: the last run's drawing or a step of its replay, drawn again on a resize.
+let shown = result;
+// The replay running: how many states it has shown, how many it is due to show by the clock (a
+// fraction between frames), the time of its last frame (null before the first) and the frame it
+// waits for.
+let animation = null;
+
+function show(drawing) {
+  shown = drawing;
+  render(canvas, drawing);
+}
+
+function showSpeed() {
+  for (const button of speedButtons) button.setAttribute('aria-pressed', String(button.getAttribute('data-speed') === speed));
+}
+
+function setSpeed(newSpeed) {
+  speed = newSpeed;
+  showSpeed();
+  // The next state comes a whole step of the new speed after the switch.
+  if (animation) animation.due = animation.count;
+  if (animation && speed === 'instant') finishAnimation();
+}
+
+function animate() {
+  if (speed === 'instant' || result.states.length === 0) {
+    show(result);
+    return;
+  }
+  animation = { count: 0, due: 0, last: null, frame: requestFrame(step) };
+  show(blank);
+}
+
+function step(time) {
+  const { states } = result;
+  if (animation.last !== null) animation.due += ((time - animation.last) * SPEEDS[speed]) / 1000;
+  animation.last = time;
+  // At most one state a frame, so none is skipped (a cs or a turn would hide a line otherwise):
+  // faster than the screen refreshes, fast goes at the frame rate. Whole states due beyond it
+  // are dropped, but the fraction of one carries over (100 a second at 120 Hz, not 60).
+  if (animation.due < animation.count + 1) {
+    animation.frame = requestFrame(step);
+    return;
+  }
+  animation.count++;
+  animation.due = animation.count + (animation.due % 1);
+  if (animation.count >= states.length) {
+    finishAnimation();
+    return;
+  }
+  show(states.at(animation.count - 1));
+  animation.frame = requestFrame(step);
+}
+
+// The replay reaches its end: the whole drawing, and the run's result in the status line. An
+// error wins over a notice shown during the replay (a Share), or the child would never see it.
+function finishAnimation() {
+  cancelFrame(animation.frame);
+  animation = null;
+  if (result.error) notice = null;
+  show(result);
+  showStatus();
+}
+
+function stopAnimation() {
+  if (!animation) return;
+  cancelFrame(animation.frame);
+  animation = null;
+  showStatus();
+}
+
 function execute() {
   saveTyped();
   notice = null;
-  result = run(editor.value);
+  stopAnimation();
+  result = run(editor.value, { states: speed !== 'instant' });
   ran = true;
-  render(canvas, result);
+  runs++;
+  animate();
   output.textContent = result.output.join('\n');
   showStatus();
 }
 
 showLanguage();
+showSpeed();
+for (const button of speedButtons) {
+  button.addEventListener('click', () => setSpeed(button.getAttribute('data-speed')));
+}
 for (const button of languageButtons) {
   button.addEventListener('click', () => switchLanguage(button.getAttribute('data-lang')));
 }
@@ -492,14 +597,14 @@ document.addEventListener('keydown', (event) => {
     execute();
   }
 });
-new ResizeObserver(() => render(canvas, result)).observe(canvas);
+new ResizeObserver(() => render(canvas, shown)).observe(canvas);
 
 // Moving the window to a screen with another pixel ratio keeps the CSS size, so the resize
 // observer stays quiet: watch the current ratio and redraw sharp when it stops matching.
 function watchPixelRatio() {
   const ratio = globalThis.devicePixelRatio || 1;
   matchMedia(`(resolution: ${ratio}dppx)`).addEventListener('change', () => {
-    render(canvas, result);
+    render(canvas, shown);
     watchPixelRatio();
   }, { once: true });
 }

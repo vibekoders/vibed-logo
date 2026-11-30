@@ -120,7 +120,7 @@ export const commands = [
       hu: 'Elrejti a teknőcöt. Ugyanúgy mozog és rajzol tovább.',
     },
     example: { en: 'hideturtle forward 100', hu: 'elrejt előre 100' },
-    run: ({ turtle }) => { turtle.visible = false; },
+    run: ({ turtle }) => turtle.setVisible(false),
   },
   {
     id: 'showturtle',
@@ -133,7 +133,7 @@ export const commands = [
       hu: 'Újra megmutatja a teknőcöt, ha el volt rejtve.',
     },
     example: { en: 'hideturtle forward 100 showturtle', hu: 'elrejt előre 100 megmutat' },
-    run: ({ turtle }) => { turtle.visible = true; },
+    run: ({ turtle }) => turtle.setVisible(true),
   },
   {
     id: 'penup',

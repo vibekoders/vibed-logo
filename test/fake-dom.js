@@ -265,3 +265,26 @@ export function fakeClipboard({ failing = false } = {}) {
     },
   };
 }
+
+// requestAnimationFrame and cancelAnimationFrame that only call back when the test says so:
+// frame(time) runs the callbacks waiting then, with time (ms) as their timestamp, as the
+// browser does before painting; waiting() counts the callbacks not yet run or cancelled.
+export function fakeAnimationFrames() {
+  let callbacks = new Map();
+  let nextId = 1;
+  return {
+    requestAnimationFrame(callback) {
+      callbacks.set(nextId, callback);
+      return nextId++;
+    },
+    cancelAnimationFrame(id) {
+      callbacks.delete(id);
+    },
+    frame(time) {
+      const due = callbacks;
+      callbacks = new Map();
+      for (const callback of due.values()) callback(time);
+    },
+    waiting: () => callbacks.size,
+  };
+}
