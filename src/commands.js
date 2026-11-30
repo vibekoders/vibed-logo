@@ -4,11 +4,14 @@
 // Each entry:
 //   id       stable internal name
 //   names    { en: [...], hu: [...] }, the long name first; matched case- and accent-insensitively
-//   inputs   [{ type, name: { en, hu } }], type is 'number' (more types come with later commands)
+//   inputs   [{ type, name: { en, hu } }], type is 'number' or 'list' (an instruction list)
 //   outputs  false for commands, or the type of the value a reporter outputs
 //   doc      { en, hu }, one line
 //   example  { en, hu }, a program that runs without errors
-//   run      (ctx, args) => value, ctx is { turtle }
+//   run      (ctx, args) => value, ctx is { turtle, runList(list), repcounts }
+//            (repcounts: the round of each running repeat, innermost last)
+
+import { LogoError } from './errors.js';
 
 export const commands = [
   {
@@ -106,6 +109,48 @@ export const commands = [
     },
     example: { en: 'hideturtle forward 100 showturtle', hu: 'elrejt előre 100 megmutat' },
     run: ({ turtle }) => { turtle.visible = true; },
+  },
+  {
+    id: 'repeat',
+    names: { en: ['repeat'], hu: ['ismételd', 'ism'] },
+    inputs: [
+      { type: 'number', name: { en: 'count', hu: 'szám' } },
+      { type: 'list', name: { en: 'instructions', hu: 'utasítások' } },
+    ],
+    outputs: false,
+    doc: {
+      en: 'Runs the instructions in the brackets the given number of times.',
+      hu: 'A szögletes zárójelben lévő utasításokat a megadott számszor hajtja végre.',
+    },
+    example: { en: 'repeat 4 [forward 100 right 90]', hu: 'ismételd 4 [előre 100 jobbra 90]' },
+    run: (ctx, [count, list]) => {
+      // An empty list makes no primitive calls, so the step budget could not stop it.
+      if (list.length === 0) return;
+      ctx.repcounts.push(0);
+      try {
+        for (let i = 1; i <= count; i++) {
+          ctx.repcounts[ctx.repcounts.length - 1] = i;
+          ctx.runList(list);
+        }
+      } finally {
+        ctx.repcounts.pop();
+      }
+    },
+  },
+  {
+    id: 'repcount',
+    names: { en: ['repcount'], hu: ['ismszám'] },
+    inputs: [],
+    outputs: 'number',
+    doc: {
+      en: 'Outputs which round of the innermost repeat is running, starting at 1.',
+      hu: 'Megadja, hányadik körnél tart a legbelső ismétlés, 1-től kezdve.',
+    },
+    example: { en: 'repeat 10 [forward repcount right 90]', hu: 'ismételd 10 [előre ismszám jobbra 90]' },
+    run: ({ repcounts }) => {
+      if (repcounts.length === 0) throw new LogoError('notInsideRepeat');
+      return repcounts[repcounts.length - 1];
+    },
   },
 ];
 

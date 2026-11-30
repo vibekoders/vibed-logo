@@ -4,6 +4,8 @@
 //   { type: 'number', value, line, col }
 //   { type: 'word', value, line, col }                  only inside lists
 //   { type: 'list', items, line, col }                  items are number, word and list nodes
+//   { type: 'list', items, body, line, col }            an instruction list: the input of a
+//                                                       'list' input, body is its instructions
 
 import { findCommand } from './commands.js';
 import { LogoError, show } from './errors.js';
@@ -12,7 +14,12 @@ import { LogoError, show } from './errors.js';
 export const MAX_NESTING = 100;
 
 export function parse(tokens) {
+  const { close, tooDeep, innermostUnclosed } = matchBrackets(tokens);
+  // The node of each list parsed so far, by the index of its [.
+  const nodes = new Map();
   let pos = 0;
+  // How many instruction lists we are inside: outside all of them, a ] closes nothing.
+  let openLists = 0;
 
   function parseInstruction() {
     const token = tokens[pos];
@@ -28,23 +35,26 @@ export function parse(tokens) {
   function parseCall(token) {
     const command = findCommand(token.value);
     if (!command) throw new LogoError('unknownCommand', { name: token.value }, token);
-    const args = command.inputs.map(() => {
+    const args = command.inputs.map((input) => {
       const next = tokens[pos];
+      if (next?.type === ']' && openLists === 0) throw new LogoError('unmatchedBracket', { bracket: ']' }, next);
       if (!next || next.type === ']') {
         throw new LogoError('notEnoughInputs', { name: token.value }, token);
       }
-      return parseExpression(token);
+      return parseExpression(token, input.type);
     });
     return { type: 'call', name: token.value, command, args, line: token.line, col: token.col };
   }
 
-  // caller is the token of the command that wants this value as an input.
-  function parseExpression(caller) {
+  // caller is the token of the command that wants this value as an input, type the input's type.
+  function parseExpression(caller, type) {
     const token = tokens[pos++];
-    if (token.type === '[') return parseList(token, 1);
+    if (token.type === '[') return type === 'list' ? parseInstructionList(pos - 1) : parseList(pos - 1);
     if (token.type === 'word') {
       const command = findCommand(token.value);
       if (command && !command.outputs) {
+        // repeat 4 fd 10: the child forgot the brackets, which says more than notAReporter.
+        if (type === 'list') throw new LogoError('notAList', { name: caller.value, value: token.value }, token);
         throw new LogoError('notAReporter', { name: token.value, caller: caller.value }, token);
       }
       return parseCall(token);
@@ -52,21 +62,80 @@ export function parse(tokens) {
     return { type: token.type, value: token.value, line: token.line, col: token.col };
   }
 
-  function parseList(open, depth) {
-    if (depth > MAX_NESTING) throw new LogoError('tooDeeplyNested', { limit: MAX_NESTING }, open);
+  // Bracket errors anywhere inside a list come before any other error in it: a [ nested too
+  // deeply, else a missing ] (reported at the innermost [ left open, which is inside this one).
+  function checkBrackets(open) {
+    const end = close[open] === -1 ? tokens.length : close[open];
+    if (open <= tooDeep && tooDeep < end) {
+      throw new LogoError('tooDeeplyNested', { limit: MAX_NESTING }, tokens[tooDeep]);
+    }
+    if (close[open] === -1) {
+      throw new LogoError('unmatchedBracket', { bracket: '[' }, tokens[innermostUnclosed]);
+    }
+  }
+
+  // open is the index of the list's [; pos ends up after its ].
+  function parseList(open) {
+    checkBrackets(open);
     const items = [];
-    while (tokens[pos]?.type !== ']') {
-      if (pos >= tokens.length) throw new LogoError('unmatchedBracket', { bracket: '[' }, open);
+    while (pos < close[open]) {
       const token = tokens[pos++];
-      items.push(token.type === '[' ? parseList(token, depth + 1) : { ...token });
+      items.push(token.type === '[' ? parseList(pos - 1) : { ...token });
     }
     pos++;
-    return { type: 'list', items, line: open.line, col: open.col };
+    const node = { type: 'list', items, line: tokens[open].line, col: tokens[open].col };
+    nodes.set(open, node);
+    return node;
+  }
+
+  // The tokens are read once, as instructions; the list's items are then built from the same
+  // tokens, reusing the nodes of the lists inside it, so parsing stays linear.
+  function parseInstructionList(open) {
+    checkBrackets(open);
+    const end = close[open];
+    pos = open + 1;
+    const body = [];
+    openLists++;
+    while (pos < end) body.push(parseInstruction());
+    openLists--;
+    pos = end + 1;
+    const items = [];
+    for (let i = open + 1; i < end; i++) {
+      if (tokens[i].type === '[') {
+        items.push(nodes.get(i));
+        i = close[i];
+      } else {
+        items.push({ ...tokens[i] });
+      }
+    }
+    const node = { type: 'list', items, body, line: tokens[open].line, col: tokens[open].col };
+    nodes.set(open, node);
+    return node;
   }
 
   const program = [];
   while (pos < tokens.length) program.push(parseInstruction());
   return program;
+}
+
+// One pass over the tokens: close[i] is the index of the ] matching the [ at i (-1 if there is
+// none), tooDeep the index of the first [ nested more than MAX_NESTING deep (Infinity if none),
+// innermostUnclosed the index of the last [ left open: every unclosed [ contains it.
+// A ] that closes nothing is left for the parser to report where it meets it.
+function matchBrackets(tokens) {
+  const close = new Array(tokens.length);
+  const open = [];
+  let tooDeep = Infinity;
+  tokens.forEach((token, i) => {
+    if (token.type === '[') {
+      open.push(i);
+      close[i] = -1;
+      if (open.length > MAX_NESTING && tooDeep === Infinity) tooDeep = i;
+    } else if (token.type === ']' && open.length > 0) {
+      close[open.pop()] = i;
+    }
+  });
+  return { close, tooDeep, innermostUnclosed: open.at(-1) };
 }
 
 // The runtime value of a literal node: a number, a word (string) or a list (array).

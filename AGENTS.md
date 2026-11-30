@@ -22,8 +22,14 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   points and CR, LF and CRLF all end a line.
 - `src/parser.js`: `parse(tokens)` → instruction nodes (`call`, `number`, `word`, `list`),
   using the command table for input counts. Syntax errors are thrown here, so nothing runs.
-- `src/interpreter.js`: `run(source)` → `{ turtle: { x, y, heading, visible }, segments, error }`.
-  Input types are checked at run time.
+  The `[ ... ]` given to a `list` input is an instruction list: a `list` node with a `body`
+  of parsed instructions, so errors inside it are syntax errors too.
+- `src/interpreter.js`: `run(source, { maxSteps })` → `{ turtle: { x, y, heading, visible },
+  segments, error }`. Input types (`number`, `list`) are checked at run time. Every primitive
+  call, reporters included, is a step; more than `maxSteps` (default 1,000,000; a bad value
+  throws `TypeError`/`RangeError`) stops the run with `tooLong`.
+  Primitives get `ctx = { turtle, runList(list), repcounts }`: run an instruction list with
+  `ctx.runList(list)`, never by walking the parse tree themselves.
 - `src/turtle.js`: turtle state and the segments `{ x1, y1, x2, y2 }` it draws.
 - `src/commands.js`: the command table, `foldName()` and `findCommand()`.
 - `src/errors.js`: `LogoError`, the messages per code (`formatMessage`), `show(value)`.

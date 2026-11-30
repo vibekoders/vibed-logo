@@ -9,9 +9,12 @@ const messages = {
     notEnoughInputs: ({ name }) => `${name} needs more inputs.`,
     unknownCommand: ({ name }) => `I don't know how to ${name}.`,
     wrongInputType: ({ name, value }) => `${name} doesn't like ${value} as an input.`,
+    notAList: ({ name, value }) => `${name} needs a list of instructions in [ ] here, not ${value}.`,
     unmatchedBracket: ({ bracket }) =>
       bracket === '[' ? 'This [ is never closed with a ].' : 'This ] has no [ before it.',
     tooDeeplyNested: ({ limit }) => `Lists can only be nested ${limit} deep.`,
+    notInsideRepeat: ({ name }) => `${name} only works inside a loop.`,
+    tooLong: () => 'The program took too long, so I stopped it.',
     turtleTooFar: ({ name }) => `${name} would take the turtle too far away.`,
   },
 };

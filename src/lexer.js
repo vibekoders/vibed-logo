@@ -4,7 +4,10 @@ import { LogoError } from './errors.js';
 // col; col counts characters (code points), and CR, LF and CRLF all end a line.
 
 const WORD_CHAR = /^[\p{L}\p{M}\p{N}_.?]$/u;
-const NUMBER = /^-?(\d+\.?\d*|\.\d+)$/;
+const NUMBER = /^-?(\d+\.?\d*|\.\d+)([eE]-?\d+)?$/;
+// A number so far that ends in an exponent's e: a - after it is part of the number if the
+// digits that follow make it one (1e-3); otherwise the - is unexpected as before (1e-3x).
+const BEFORE_EXPONENT_MINUS = /^-?(\d+\.?\d*|\.\d+)[eE]$/;
 
 export function tokenize(source) {
   const chars = [...source];
@@ -33,6 +36,11 @@ export function tokenize(source) {
     } else if (WORD_CHAR.test(ch) || (ch === '-' && startsSignedNumber(i))) {
       const start = i++;
       while (isWordChar(i)) i++;
+      if (chars[i] === '-' && BEFORE_EXPONENT_MINUS.test(chars.slice(start, i).join(''))) {
+        let end = i + 1;
+        while (isWordChar(end)) end++;
+        if (NUMBER.test(chars.slice(start, end).join(''))) i = end;
+      }
       const text = chars.slice(start, i).join('');
       if (ch === '-' && !NUMBER.test(text)) {
         throw new LogoError('unexpectedCharacter', { char: '-' }, { line, col });

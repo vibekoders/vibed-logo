@@ -60,7 +60,7 @@ test('a command that outputs nothing used as an input: notAReporter', () => {
 test('unbalanced brackets: unmatchedBracket at the lonely bracket', () => {
   assertError(run('fd 10\nfd [10').error, 'unmatchedBracket', { bracket: '[' }, 2, 4);
   assertError(run('fd 10 ]').error, 'unmatchedBracket', { bracket: ']' }, 1, 7);
-  assertError(run('fd ]').error, 'notEnoughInputs', { name: 'fd' }, 1, 1);
+  assertError(run('fd ]').error, 'unmatchedBracket', { bracket: ']' }, 1, 4);
 });
 
 test('an input of the wrong type is a runtime error: what was drawn before stays', () => {
@@ -85,7 +85,7 @@ test('lists nested too deeply are a syntax error, not a crash', () => {
   assertError(run('fd ' + deepest).error, 'wrongInputType', undefined, 1, 4);
 });
 
-const BIG = '1' + '0'.repeat(308); // 1e308, written as digits: the lexer has no exponents
+const BIG = '1e308';
 
 test('a move that would take the turtle out of range is a runtime error at the command', () => {
   const { segments, turtle, error } = run(`fd ${BIG}\nfd ${BIG}`);

@@ -78,3 +78,17 @@ test('any other minus sign is still an unexpected character', () => {
     });
   }
 });
+
+test('a number may have an exponent: 1e7, 2.5e-3, -1E2', () => {
+  assert.deepEqual(brief(tokenize('1e7 2.5e-3 -1E2 .5e1')), [
+    { type: 'number', value: 1e7, line: 1, col: 1 },
+    { type: 'number', value: 2.5e-3, line: 1, col: 5 },
+    { type: 'number', value: -100, line: 1, col: 12 },
+    { type: 'number', value: 5, line: 1, col: 17 },
+  ]);
+  // Anything else that starts with digits is still a word.
+  assert.deepEqual(brief(tokenize('1e 1e7x 10abc')).map((t) => t.type), ['word', 'word', 'word']);
+  for (const source of ['1e-', '1e-3x']) {
+    assert.throws(() => tokenize(source), (error) => error.code === 'unexpectedCharacter' && error.col === 3);
+  }
+});
