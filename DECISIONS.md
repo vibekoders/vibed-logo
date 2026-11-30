@@ -1,0 +1,27 @@
+# Decisions
+
+Choices left open by the issues and the PRD. Binding for later issues unless an issue says
+otherwise; the owner reviews them.
+
+## #1 Walking skeleton: one command from editor to canvas
+
+- Decided: a word is a run of letters, combining marks, digits, `_`, `.` and `?`; it is a number when it matches `123`, `1.5` or `.5`, so `10abc` is a word (an unknown command). Why: follows UCBLogo, one simple rule.
+- Decided: a `-` that starts a token (at the start, after whitespace or a bracket) and is directly followed by a digit or `.digit` is part of a number, so `fd -10` moves backward and `[-.5]` holds -0.5; any other `-` (`fd - 10`, `10-5`, `-x`) is still `unexpectedCharacter` until arithmetic arrives. Why: UCBLogo reads `-10` after a space as a negative number, and the PRD says semantics follow UCBLogo; nothing in the PRD rules out negatives. Supersedes the earlier "reject every `-`" choice (Codex review, round 1).
+- Decided: every other character (`:`, `"`, `+`, `@`, …) is `unexpectedCharacter` for now; the issues that add variables, quoted words and arithmetic extend the lexer. Why: the issue only asks for numbers, words, brackets and comments.
+- Decided: CR, LF and CRLF all end a line (also a `;` comment), and `col` counts code points, so a letter outside the Basic Multilingual Plane is one column and can be part of a word. Why: files from any OS, and positions that match what the child sees.
+- Decided: lists may be nested at most 100 deep; the `[` that goes deeper is a syntax error `tooDeeplyNested` (`params.limit`). Why: the parser and `show()` recurse, and a limit is simpler than making every walk iterative; no child's program nests 100 deep.
+- Decided: a move whose destination is not a finite number is a runtime error `turtleTooFar` (`params.name`) at the command; segments drawn before it stay. Primitives throw `LogoError`s without a position and the interpreter adds the call's `name` and position. Why: keeps the turtle free of parser details, and every later primitive gets positioned errors for free.
+- Decided: `[` … `]` is parsed into a `list` node at parse time; an unclosed `[` or a stray `]` is a new error code `unmatchedBracket` (`params.bracket`), and `fd ]` is `notEnoughInputs`. Why: brackets needed some error, and one code with a param is the simplest.
+- Decided: `notAReporter` for primitives is a syntax error found by the parser (`params: { name, caller }`); `wrongInputType` is a runtime error at the input's position (`params: { name, value }`, value as written by `show()`). Why: the table knows statically which primitives output; types are only known once values exist.
+- Decided: error params use the name as the user wrote it (`fd`, not `forward`). Why: messages should echo the child's own words.
+- Decided: `run()` returns `turtle` as a plain `{ x, y, heading }` snapshot, segments as `{ x1, y1, x2, y2 }`, and `error: null` when there is none. Why: easy to assert on; later issues add fields (pen colour, size) to segments.
+- Decided: command table entries carry `id`, `names.{en,hu}` (long name first), `inputs[{ type, name.{en,hu} }]`, `outputs` (false or a type), `doc.{en,hu}`, `example.{en,hu}` and `run(ctx, args)`. Why: one place per primitive, as the PRD asks.
+- Decided: Ctrl+Enter (or Cmd+Enter) runs the program wherever the focus is on the page, not only in the editor. Why: the page advertises it as the Run shortcut.
+- Decided: the editor starts with the Hungarian example of `forward` from the command table, set by `app.js`. Why: no command name outside the table; the persistence issue may replace it with the saved program.
+- Decided: on a narrow screen the page grows and scrolls when the stacked panes need more height than the viewport has. Why: otherwise the status line overlaps the drawing on short phones.
+- Decided: the status line shows errors as `<line>. sor: <English message>` and success as `Kész!`. Why: Hungarian UI text, English messages for now, per the issue.
+- Decided: lines are drawn 2 CSS px wide in dark ink; the turtle is a teal arrow. Why: easier for children to see than 1 px; the pen size command (#5) may revisit it.
+- Decided: LICENSE copyright holder is "vibed-logo contributors". Why: the repo will move to another account.
+- Decided: the `.github/workflows/test.yml` the issue asks for was treated as in scope, not a CI change needing a human. Why: PRD.md says "CI runs the tests on every push", and the workflow only runs `node --test`.
+- Open review findings (shipped anyway after round 3): none left open. The four round-3 findings (workspace grid test, canvas CSS size test, redraw on pixel-ratio change, bounded status line) were fixed after round 3 without a fourth Codex round.
+- Not verified: the page was never loaded over `python3 -m http.server` (auto mode blocked starting a server). It is checked with fake-DOM tests and a Playwright run on the files.

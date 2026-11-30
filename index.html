@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vibed-logo</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="src/app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <h1 class="title"><span class="mark" aria-hidden="true">▲</span> vibed-logo</h1>
+    <button id="run" class="run" type="button" title="Ctrl+Enter">Futtasd! <kbd>Ctrl+Enter</kbd></button>
+  </header>
+  <main class="workspace">
+    <section class="pane editor-pane">
+      <label for="editor" class="pane-label">Program</label>
+      <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    </section>
+    <section class="pane canvas-pane" aria-label="Rajzlap">
+      <canvas id="canvas"></canvas>
+    </section>
+  </main>
+  <p id="status" class="status" role="status" aria-live="polite">Írj egy programot, és nyomd meg a Futtasd! gombot.</p>
+</body>
+</html>

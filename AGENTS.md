@@ -1,0 +1,54 @@
+# vibed-logo: notes for coding agents
+
+Logo in the browser for children, Hungarian and English. Read `PRD.md` first; earlier
+choices are in `DECISIONS.md` and are binding unless an issue says otherwise.
+
+## Commands
+
+- Tests: `node --test` (Node 22+). One file: `node --test test/<file>.test.js`.
+- Serve locally: `python3 -m http.server`, then open http://localhost:8000.
+- No install, no build step, no dependencies (runtime or dev).
+
+## Architecture
+
+```
+source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, segments, error }
+                         ▲               │                      │
+                    commands.js      turtle.js              render.js ─► <canvas>
+```
+
+- `src/lexer.js`: `tokenize(source)` → tokens `{ type, value, line, col }`; types are
+  `number`, `word`, `[`, `]`. `;` starts a comment. Line and col are 1-based; col counts code
+  points and CR, LF and CRLF all end a line.
+- `src/parser.js`: `parse(tokens)` → instruction nodes (`call`, `number`, `word`, `list`),
+  using the command table for input counts. Syntax errors are thrown here, so nothing runs.
+- `src/interpreter.js`: `run(source)` → `{ turtle: { x, y, heading }, segments, error }`.
+  Input types are checked at run time.
+- `src/turtle.js`: turtle state and the segments `{ x1, y1, x2, y2 }` it draws.
+- `src/commands.js`: the command table, `foldName()` and `findCommand()`.
+- `src/errors.js`: `LogoError`, the messages per code (`formatMessage`), `show(value)`.
+- `src/render.js` (canvas) and `src/app.js` (UI wiring) are the only browser-only modules.
+
+## Rules
+
+- `src/commands.js` is the single source of truth for primitives: names in both languages,
+  typed inputs, `doc` and `example` in both languages, `run`. Never hard-code a command name
+  anywhere else.
+- Names are matched case- and accent-insensitively through `foldName()`; no two primitive
+  names may fold to the same name (a test checks this).
+- Everything except `render.js` and `app.js` is pure and runs in Node: no DOM, no globals.
+- User mistakes are `LogoError(code, params, { line, col })`, never plain `Error`s. Add a
+  message for every new code in `src/errors.js`. `run()` returns them instead of throwing.
+  A syntax error means nothing runs; a runtime error keeps what was drawn before it.
+- A primitive's `run` (and `turtle.js`) throws `LogoError(code, params)` without a position;
+  the interpreter adds the call's `name` to the params and its line and col.
+- Coordinates: origin in the centre, y grows upwards, heading 0 is north and grows
+  clockwise, in degrees. One turtle step is one CSS pixel.
+- Relative paths only (the site is served from the root of `main` on GitHub Pages and the
+  repo will move to another account).
+- Red-green TDD. Test through `run()` and `tokenize()`, asserting on segments, turtle
+  state, output and error codes; never on pixels or private helpers.
+- Every command table example must run without errors (`test/commands.test.js`).
+- `render.js` and `app.js` are tested in Node with the fake DOM and recording canvas context
+  in `test/fake-dom.js` (`test/render.test.js`, `test/app.test.js`); repository files are
+  checked as plain text in `test/repo.test.js`. No browser or test dependencies.
