@@ -63,6 +63,10 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 - `src/reference.js`: `referenceSections(lang)`, the command reference built from the table and
   `syntax`, by group; `app.js` turns it into the Commands panel over the editor (not the output; the editor is `inert` meanwhile) (built when it
   opens and on a language switch), whose Try it runs an example without keeping it (Back to my program restores the program from before).
+- `src/examples.js`: the example gallery, `examples` (`id`, `title.{hu,en}`, `code.{hu,en}`); each
+  version uses its own language's names and comments, and both must run without errors and
+  draw the same segments (`test/examples.test.js`). `app.js` shows it as the Examples menu,
+  which loads an example like the reference's Try it (Back to my program works the same).
 - `src/colors.js`: the one table of pen colours (`id`, `names.{en,hu}`, `css`) and `findColor()`.
 - `src/errors.js`: `LogoError` (`error.message` is English; the UI formats the code with
   its own language), `formatMessage` re-exported from `i18n.js`, and `show(value)`, which
@@ -110,7 +114,7 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 - Red-green TDD. Test through `run()` and `tokenize()`, asserting on segments, turtle
   state, output and error codes; never on pixels or private helpers.
 - Every command table and `syntax` example must run without errors (`test/commands.test.js`,
-  `test/reference.test.js`).
+  `test/reference.test.js`), and so must every gallery example (`test/examples.test.js`).
 - No UI text in `index.html` or `app.js`: a new string goes into `src/i18n.js` in both
   languages and is marked in the markup (or set by `app.js` from `translate()`).
 - `localStorage` keys start with `vibed-logo.` (`vibed-logo.language` is the UI language,

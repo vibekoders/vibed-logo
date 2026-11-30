@@ -1,10 +1,12 @@
 // UI wiring: the editor (kept in localStorage as the child types, or opened from a link), Open,
 // Save and Share, PNG and SVG (the drawing as a picture), the Run button (and Ctrl+Enter anywhere on the page), the status line
 // (clicking an error selects its line), the output panel, the canvas, the HU / EN switch and
-// the command reference (Commands), whose Try it runs an example.
+// the command reference (Commands), whose Try it runs an example, and the example gallery
+// (Examples), whose menu loads and runs a ready-made drawing the same way.
 // Every UI string comes from i18n.js: index.html marks where each goes (data-i18n,
 // data-i18n-<attribute>).
 
+import { examples } from './examples.js';
 import { defaultLanguage, formatMessage, languages, strings, translate } from './i18n.js';
 import { run } from './interpreter.js';
 import { referenceSections } from './reference.js';
@@ -30,6 +32,9 @@ const referencePanel = document.querySelector('#reference');
 const referenceList = document.querySelector('#reference-list');
 const referenceClose = document.querySelector('#reference-close');
 const backButton = document.querySelector('#back-to-program');
+const galleryButton = document.querySelector('#gallery-button');
+const galleryMenu = document.querySelector('#gallery');
+const galleryArea = galleryButton.parentNode;
 // The PNG is drawn here, off the page.
 const picture = document.createElement('canvas');
 // Makes the elements of the command reference, built later.
@@ -284,7 +289,8 @@ function selectErrorLine() {
 // example into the editor and runs it; like a program opened from a link, the example is not
 // kept until the child edits it, so what the child typed is kept. The program from before the
 // first Try it (the draft) is kept in memory too, with its address, for Back to my program,
-// until the editor gets something else: an edit, a file or a link.
+// until the editor gets something else: an edit, a file or a link. A gallery example is loaded
+// the same way.
 let referenceOpen = false;
 let draft = null;
 
@@ -349,6 +355,44 @@ function tryExample(example) {
   editor.value = example;
   fileName = null;
   execute();
+}
+
+// The gallery (examples.js) is a menu under the Examples button, built in the UI language when
+// it opens (a language switch is a click outside it, so it is closed by then) and emptied when
+// it closes. Choosing an example closes it, and the reference that would cover the editor, and
+// loads the example in the UI language like Try it.
+let galleryOpen = false;
+
+function setGalleryOpen(open) {
+  galleryOpen = open;
+  galleryMenu.toggleAttribute('hidden', !open);
+  galleryButton.setAttribute('aria-expanded', String(open));
+  galleryMenu.replaceChildren(...(open ? examples : []).map((example) => {
+    const button = element('button', { type: 'button', class: 'gallery-item', 'data-example': example.id }, example.title[lang]);
+    button.addEventListener('click', () => chooseExample(example));
+    return element('li', {}, button);
+  }));
+}
+
+// Escape, or a click anywhere outside the button and the menu, closes the menu.
+function closeGalleryOnEscape(event) {
+  if (!galleryOpen || event.key !== 'Escape') return;
+  setGalleryOpen(false);
+  galleryButton.focus();
+}
+
+function closeGalleryOutside(event) {
+  for (let node = event.target; node; node = node.parentNode) if (node === galleryArea) return;
+  if (galleryOpen) setGalleryOpen(false);
+}
+
+function chooseExample(example) {
+  setGalleryOpen(false);
+  if (referenceOpen) setReferenceOpen(false);
+  tryExample(example.code[lang]);
+  // From its first line, which says what it draws (setting the text left the cursor at the end).
+  editor.setSelectionRange(0, 0);
+  editor.focus();
 }
 
 function forgetDraft() {
@@ -431,6 +475,9 @@ svgButton.addEventListener('click', downloadSVG);
 referenceButton.addEventListener('click', toggleReference);
 referenceClose.addEventListener('click', closeReference);
 backButton.addEventListener('click', backToProgram);
+galleryButton.addEventListener('click', () => setGalleryOpen(!galleryOpen));
+document.addEventListener('click', closeGalleryOutside);
+document.addEventListener('keydown', closeGalleryOnEscape);
 globalThis.addEventListener('hashchange', followLink);
 editor.addEventListener('input', saveSoon);
 // A reload or a closed tab hides the page first: keep what was typed since the last save.

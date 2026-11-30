@@ -95,7 +95,7 @@ class FakeElement extends FakeNode {
     super(parent);
     this.tagName = tagName.toUpperCase();
     this.attributes = new Map(Object.entries(attributes));
-    this.value = '';
+    this.text = '';
     this.selectionStart = 0;
     this.selectionEnd = 0;
     const classes = new Set((attributes.class ?? '').split(/\s+/).filter(Boolean));
@@ -104,6 +104,13 @@ class FakeElement extends FakeNode {
       remove: (name) => classes.delete(name),
       contains: (name) => classes.has(name),
     };
+  }
+
+  // A text field's value; setting it puts the cursor at the end, as browsers do.
+  get value() { return this.text; }
+  set value(text) {
+    this.text = String(text);
+    this.selectionStart = this.selectionEnd = this.text.length;
   }
 
   get id() { return this.getAttribute('id') ?? ''; }

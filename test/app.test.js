@@ -7,6 +7,7 @@ import { resolveObjectURL } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { colors } from '../src/colors.js';
 import { commands, groups, syntax } from '../src/commands.js';
+import { examples } from '../src/examples.js';
 import { languages, strings, translate } from '../src/i18n.js';
 import { run } from '../src/interpreter.js';
 import { MAX_LINK_LENGTH, shareLink } from '../src/share.js';
@@ -338,6 +339,20 @@ test('the editor is on the left and the canvas on the right; on a narrow screen 
   // Stacked panes need a minimum height: the page grows and scrolls instead of overlapping.
   assert.match(narrow, /body \{[^}]*height: auto;[^}]*min-height: 100%;/);
   assert.match(narrow, /\.workspace \{[^}]*min-height: auto;/);
+});
+
+test('on a short landscape screen the drawing keeps room for the examples and the page scrolls', () => {
+  // The examples reach 120 steps from the centre: the canvas needs at least 240 + a margin
+  // in CSS px, plus the pane's two 2px borders, however much the toolbar wraps.
+  const minimum = Number(css.match(/\.workspace \{[^}]*min-height: (\d+)px;/)?.[1]);
+  assert.ok(minimum >= 264, `side by side, the panes are at least 264px tall, got ${minimum}`);
+  // The body keeps its viewport height and its 1fr row may not shrink the workspace below
+  // that minimum, so the page overflows and scrolls instead.
+  assert.doesNotMatch(css.slice(0, css.indexOf('@media')), /\.workspace \{[^}]*min-height: 0;/);
+  // Stacked, the drawing row's own minimum is larger still.
+  const narrow = css.slice(css.indexOf('@media (max-width: 720px)'));
+  const stacked = Number(narrow.match(/grid-template-rows: minmax\(\d+px, 1fr\) minmax\((\d+)px, 2fr\);/)?.[1]);
+  assert.ok(stacked >= 264, `stacked, the drawing is at least 264px tall, got ${stacked}`);
 });
 
 test('on a narrow screen the file buttons wrap instead of pushing SVG off-screen', () => {
@@ -1295,4 +1310,124 @@ test('Back to my program puts the address back too, so a reload after sharing an
   backButton(page).click();
   type(page, 'fd 30');
   assert.equal(page.address.location.href, base, 'the program is from the link again: an edit drops it');
+});
+
+// --- The example gallery (#15) ---
+
+const galleryButton = (page) => page.document.querySelector('#gallery-button');
+const galleryMenu = (page) => page.document.querySelector('#gallery');
+const galleryItems = (page) => galleryMenu(page).querySelectorAll('[data-example]');
+const chooseExample = (page, id) => galleryMenu(page).querySelector(`[data-example="${id}"]`).click();
+
+test('Examples opens a menu of the gallery, titled in Hungarian; choosing one puts it into the editor and runs it', async () => {
+  const page = await openPage({ storage: fakeStorage({ [PROGRAM_KEY]: 'fd 10' }) });
+  page.layout();
+  type(page, 'fd 20');
+  const button = galleryButton(page);
+  assert.equal(button.textContent, 'Példák');
+  assert.equal(button.getAttribute('aria-controls'), 'gallery');
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(galleryMenu(page).hasAttribute('hidden'), true, 'closed at start');
+
+  button.click();
+  assert.equal(galleryMenu(page).hasAttribute('hidden'), false);
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(galleryItems(page).map((item) => item.textContent), examples.map((example) => example.title.hu));
+  assert.deepEqual(galleryItems(page).map((item) => item.tagName), examples.map(() => 'BUTTON'));
+
+  chooseExample(page, 'star');
+  const star = examples.find((example) => example.id === 'star');
+  assert.equal(page.editor.value, star.code.hu);
+  assert.equal(page.status.textContent, 'Kész!');
+  assert.equal(lines(page.canvas).length, run(star.code.hu).segments.length, 'the star is drawn');
+  assert.equal(galleryMenu(page).hasAttribute('hidden'), true, 'the menu closes');
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(galleryItems(page).length, 0, 'emptied while closed');
+  assert.equal(page.document.activeElement, page.editor, 'ready to change it');
+  assert.deepEqual([page.editor.selectionStart, page.editor.selectionEnd], [0, 0], 'at its first line, which says what it draws');
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 20', 'what the child typed is kept, not the example');
+});
+
+test('every gallery example runs from the page without errors, in the UI language', async () => {
+  const page = await openPage();
+  for (const lang of languages) {
+    languageButton(page, lang).click();
+    for (const example of examples) {
+      galleryButton(page).click();
+      chooseExample(page, example.id);
+      assert.equal(page.editor.value, example.code[lang]);
+      assert.equal(page.status.textContent, strings[lang].statusDone, `${example.id} ${lang}`);
+    }
+  }
+});
+
+test('the gallery follows the language switch; the switch closes an open menu', async () => {
+  const page = await openPage();
+  galleryButton(page).click();
+  languageButton(page, 'en').click();
+  assert.equal(galleryMenu(page).hasAttribute('hidden'), true, 'a click outside the menu');
+  assert.equal(galleryButton(page).textContent, 'Examples');
+  assert.equal(galleryButton(page).getAttribute('title'), 'Ready-made drawings to run and change');
+  galleryButton(page).click();
+  assert.deepEqual(galleryItems(page).map((item) => item.textContent), examples.map((example) => example.title.en));
+  galleryButton(page).click();
+  assert.equal(galleryMenu(page).hasAttribute('hidden'), true, 'the button toggles it');
+  assert.equal(galleryItems(page).length, 0);
+  languageButton(page, 'hu').click();
+  assertPageIn(page, 'hu');
+});
+
+test('after a gallery example, Back to my program puts the child\'s program back; the reference closes so the example shows', async () => {
+  const page = await openPage({ storage: 'blocked' });
+  type(page, 'fd 20');
+  referenceButton(page).click();
+  galleryButton(page).click();
+  chooseExample(page, 'square');
+  assert.equal(referencePanel(page).hasAttribute('hidden'), true, 'the example is not hidden under the reference');
+  assert.equal(page.editor.hasAttribute('inert'), false);
+  assert.equal(backButton(page).hasAttribute('hidden'), false);
+  galleryButton(page).click();
+  chooseExample(page, 'tree');
+  backButton(page).click();
+  assert.equal(page.editor.value, 'fd 20', 'the program from before the first example');
+
+  galleryButton(page).click();
+  chooseExample(page, 'flower');
+  type(page, 'előre 50');
+  assert.equal(backButton(page).hasAttribute('hidden'), true, 'an edited example is the program');
+});
+
+test('the gallery menu closes on Escape or a click elsewhere, leaving the program alone', async () => {
+  const page = await openPage();
+  const program = page.editor.value;
+  galleryButton(page).click();
+  page.document.dispatch('keydown', { key: 'Escape' });
+  assert.equal(galleryMenu(page).hasAttribute('hidden'), true, 'Escape closes it');
+  assert.equal(page.document.activeElement, galleryButton(page), 'the focus goes back to the button');
+
+  galleryButton(page).click();
+  galleryMenu(page).click();
+  assert.equal(galleryMenu(page).hasAttribute('hidden'), false, 'a click inside keeps it open');
+  page.run.click();
+  assert.equal(galleryMenu(page).hasAttribute('hidden'), true, 'a click elsewhere closes it');
+  assert.equal(galleryButton(page).getAttribute('aria-expanded'), 'false');
+  assert.equal(page.editor.value, program);
+  assert.equal(backButton(page).hasAttribute('hidden'), true, 'nothing to go back to');
+});
+
+test('Examples is a button in the header, styled like the others, whose menu drops down over the page', () => {
+  const page = fakeDocument();
+  const button = page.document.querySelector('header').querySelector('#gallery-button');
+  assert.equal(button?.tagName, 'BUTTON');
+  assert.equal(button.getAttribute('type'), 'button');
+  assert.equal(button.getAttribute('class'), 'file-button');
+  assert.equal(button.getAttribute('data-i18n'), 'gallery');
+  assert.equal(button.getAttribute('data-i18n-title'), 'galleryHint');
+  const menu = page.document.querySelector('#gallery');
+  assert.equal(menu.tagName, 'UL');
+  assert.equal(menu.parentNode, button.parentNode, 'right under the button');
+  assert.equal(menu.hasAttribute('hidden'), true);
+  assert.match(css, /\.gallery-menu \{[^}]*position: relative;/);
+  assert.match(css, /\.gallery \{[^}]*position: absolute;[^}]*z-index: \d+;/, 'over the editor and the drawing');
+  assert.match(css, /\.gallery\[hidden\] \{[^}]*display: none;/);
 });

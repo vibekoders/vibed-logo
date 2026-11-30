@@ -66,6 +66,45 @@ body {
 .file-button:hover { border-color: var(--accent); }
 .file-button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
+/* The example gallery: a menu that drops down under its button, over the editor and the
+   drawing, one button per example. */
+.gallery-menu { position: relative; }
+
+.gallery {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 10;
+  min-width: 100%;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(43 45 66 / 0.15);
+}
+
+.gallery[hidden] { display: none; }
+
+.gallery-item {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-size: 0.95rem;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.gallery-item:hover { background: var(--paper); }
+.gallery-item:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+
 /* The HU / EN switch: two buttons in one pill, the current language filled. */
 .lang-switch {
   display: inline-flex;
@@ -130,7 +169,10 @@ body {
   display: grid;
   grid-template-columns: minmax(260px, 2fr) 3fr;
   gap: 12px;
-  min-height: 0;
+  /* The examples reach 120 steps from the centre: the drawing keeps at least 260 px (plus
+     the pane's borders) however much the toolbar wraps, and a short landscape page scrolls
+     instead of clipping it. */
+  min-height: 264px;
 }
 
 .pane {
