@@ -29,10 +29,44 @@ body {
 
 .bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* The HU / EN switch: two buttons in one pill, the current language filled. */
+.lang-switch {
+  display: inline-flex;
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.lang-switch button {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.lang-switch button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--accent);
+}
+
+.lang-switch button:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
 
 .title {
   margin: 0;

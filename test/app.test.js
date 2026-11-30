@@ -1,12 +1,13 @@
-// Acceptance tests for the page: app.js wired to a minimal fake DOM, plus checks on
-// index.html and style.css for the layout and the Hungarian UI text.
+// Acceptance tests for the page: app.js wired to a fake DOM built from index.html, plus
+// checks on index.html and style.css for the layout. The UI text comes from src/i18n.js.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { colors } from '../src/colors.js';
 import { commands } from '../src/commands.js';
-import { fakeDocument } from './fake-dom.js';
+import { languages, strings, translate } from '../src/i18n.js';
+import { fakeDocument, fakeStorage } from './fake-dom.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const html = read('index.html');
@@ -20,8 +21,11 @@ let instance = 0;
 // resize observer: it calls back for the observed canvas once it is laid out (at startup)
 // and again after every size change. page.moveToDisplay() plays a move to a screen with
 // another pixel ratio: every media query whose match changes fires its change listeners.
-async function openPage() {
+// storage is the page's localStorage (share one between two pages to play a reload), or
+// 'blocked' for a browser where reading localStorage throws.
+async function openPage({ storage = fakeStorage() } = {}) {
   const page = fakeDocument();
+  page.storage = storage;
   const observers = [];
   const mediaQueries = [];
   const matches = (query) => query === `(resolution: ${globalThis.devicePixelRatio || 1}dppx)`;
@@ -39,12 +43,20 @@ async function openPage() {
     observe(target) { this.targets.push(target); }
   };
   globalThis.matchMedia = matchMedia;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() {
+      if (storage === 'blocked') throw new Error('SecurityError: localStorage is blocked');
+      return storage;
+    },
+  });
   try {
     await import(`../src/app.js?page=${instance++}`);
   } finally {
     delete globalThis.document;
     delete globalThis.ResizeObserver;
     delete globalThis.matchMedia;
+    delete globalThis.localStorage;
   }
   page.moveToDisplay = (ratio) => {
     globalThis.devicePixelRatio = ratio;
@@ -235,11 +247,13 @@ test('the output panel shows the printed lines of the last run', async () => {
   assert.equal(output.textContent, '', 'a syntax error: nothing runs, nothing is printed');
 });
 
-test('the output panel is under the editor, keeps line breaks and scrolls', () => {
+test('the output panel is under the editor, keeps line breaks and scrolls', async () => {
   const editorPane = html.slice(html.indexOf('class="pane editor-pane"'), html.indexOf('class="pane canvas-pane"'));
   assert.ok(editorPane.indexOf('id="editor"') < editorPane.indexOf('id="output"'), 'under the editor');
   assert.match(editorPane, /<pre id="output"[^>]*><\/pre>/, 'empty until a program prints');
-  assert.match(editorPane, />Kiírás</, 'a Hungarian label');
+  assert.match(editorPane, /<div [^>]*id="output-label" data-i18n="outputLabel"><\/div>/, 'its label comes from i18n.js');
+  const page = await openPage();
+  assert.equal(page.document.querySelector('#output-label').textContent, 'Kiírás', 'a Hungarian label');
   assert.match(css, /#output \{[^}]*white-space: pre-wrap;[^}]*overflow-y: auto;/);
 });
 
@@ -264,10 +278,15 @@ test('Enter alone and Meta+Enter behave as usual: only Ctrl+Enter or Cmd+Enter r
   assert.equal(page.status.textContent, 'Kész!');
 });
 
-test('the page is Hungarian: language, Run button, shortcut hint and first status', () => {
+test('the page is Hungarian: language, Run button, shortcut hint and first status', async () => {
   assert.match(html, /<html lang="hu">/);
-  assert.match(html, /<button id="run"[^>]*>Futtasd! <kbd>Ctrl\+Enter<\/kbd><\/button>/);
-  assert.match(html, /<p id="status"[^>]*>Írj egy programot, és nyomd meg a Futtasd! gombot\.<\/p>/);
+  // The texts come from i18n.js (see the language switch tests below); app.js puts them in.
+  assert.match(html, /<button id="run"[^>]*><span data-i18n="run"><\/span> <kbd data-i18n="runShortcut"><\/kbd><\/button>/);
+  const page = await openPage();
+  assert.equal(page.document.documentElement.getAttribute('lang'), 'hu');
+  assert.equal(page.run.textContent, 'Futtasd! Ctrl+Enter');
+  assert.equal(page.run.querySelector('kbd').textContent, 'Ctrl+Enter');
+  assert.equal(page.status.textContent, 'Írj egy programot, és nyomd meg a Futtasd! gombot.');
   assert.match(html, /<canvas id="canvas"><\/canvas>/);
   assert.match(html, /<script type="module" src="src\/app\.js"><\/script>/, 'relative path');
 });
@@ -296,4 +315,194 @@ test('the editor is on the left and the canvas on the right; on a narrow screen 
   // Stacked panes need a minimum height: the page grows and scrolls instead of overlapping.
   assert.match(narrow, /body \{[^}]*height: auto;[^}]*min-height: 100%;/);
   assert.match(narrow, /\.workspace \{[^}]*min-height: auto;/);
+});
+
+// --- The language switch (#9) ---
+
+const STORAGE_KEY = 'vibed-logo.language';
+const BRAND = ['vibed-logo', '▲'];
+const VISIBLE_ATTRIBUTES = ['title', 'aria-label', 'placeholder', 'alt'];
+// Catalog keys whose string is the same word in both languages, on purpose. Every other key
+// must differ between the languages, so an entry left untranslated is caught.
+const SHARED_KEYS = ['editorLabel', 'runShortcut'];
+// The labels and hints a child sees or a screen reader announces, written out per language
+// (not read from the catalog), so a wrong catalog entry or a lost marking both fail.
+const LABELS = {
+  hu: { editor: 'Program', output: 'Kiírás', canvas: 'Rajzlap', languageSwitch: 'Nyelv', runHint: 'Futtatás: Ctrl+Enter' },
+  en: { editor: 'Program', output: 'Output', canvas: 'Drawing', languageSwitch: 'Language', runHint: 'Run: Ctrl+Enter' },
+};
+const languageButton = (page, lang) => page.document.querySelector(`[data-lang="${lang}"]`);
+const isLanguageButton = (element) => element.hasAttribute('data-lang') || element.parentNode?.hasAttribute?.('data-lang');
+
+// Every string a person sees or hears on the page: the window title, the text and the
+// labelling attributes of every element. Language buttons are listed apart: each one names
+// its own language in that language, whatever the UI language is.
+function visibleStrings(page) {
+  const texts = [page.document.title];
+  const buttons = [];
+  for (const element of page.body.descendants()) {
+    const into = isLanguageButton(element) ? buttons : texts;
+    for (const child of element.childNodes) if (typeof child === 'string' && child.trim()) into.push(child.trim());
+    for (const name of VISIBLE_ATTRIBUTES) if (element.hasAttribute(name)) into.push(element.getAttribute(name));
+  }
+  return { texts, buttons };
+}
+
+// Asserts that the page shows everything in lang: every marked element has its string, and
+// no visible string is one that only the other language has.
+function assertPageIn(page, lang) {
+  const other = languages.find((l) => l !== lang);
+  assert.equal(page.document.documentElement.getAttribute('lang'), lang);
+  assert.equal(page.document.title, strings[lang].title);
+  const marked = page.document.querySelectorAll('[data-i18n]');
+  assert.ok(marked.length >= 4, 'the page marks its texts');
+  for (const element of marked) {
+    assert.equal(element.textContent, translate(lang, element.getAttribute('data-i18n')), element.getAttribute('data-i18n'));
+  }
+  for (const element of page.body.descendants()) {
+    for (const [name, key] of element.attributes) {
+      if (name.startsWith('data-i18n-')) assert.equal(element.getAttribute(name.slice('data-i18n-'.length)), translate(lang, key), key);
+    }
+  }
+  const { texts, buttons } = visibleStrings(page);
+  const own = new Set([...BRAND, ...Object.values(strings[lang]).filter((v) => typeof v === 'string')]);
+  for (const text of texts) {
+    if (text === page.status.textContent || text === page.output.textContent) continue;
+    assert.ok(own.has(text), `"${text}" comes from the ${lang} strings`);
+  }
+  for (const [key, value] of Object.entries(strings[other])) {
+    if (typeof value === 'string' && !SHARED_KEYS.includes(key)) {
+      assert.ok(!texts.includes(value), `no ${other} "${value}" left on the ${lang} page`);
+    }
+  }
+  assertLabelsIn(page, lang);
+  assert.deepEqual(buttons.sort(), languages.flatMap((l) => [strings[l].languageCode, strings[l].languageName]).sort());
+  for (const l of languages) {
+    assert.equal(languageButton(page, l).getAttribute('aria-pressed'), String(l === lang), `${l} button pressed`);
+  }
+}
+
+// Asserts that each label and hint sits on its intended element, with its text in lang.
+function assertLabelsIn(page, lang) {
+  const expected = LABELS[lang];
+  const editorLabel = page.document.querySelectorAll('label').filter((label) => label.getAttribute('for') === 'editor');
+  assert.equal(editorLabel.length, 1, 'the editor has a label');
+  assert.equal(editorLabel[0].textContent, expected.editor, 'editor label');
+  assert.equal(page.output.getAttribute('aria-labelledby'), 'output-label', 'the output is labelled');
+  assert.equal(page.document.querySelector('#output-label').textContent, expected.output, 'output label');
+  assert.equal(page.canvas.parentNode.getAttribute('aria-label'), expected.canvas, 'drawing label');
+  const group = languageButton(page, 'hu').parentNode;
+  assert.equal(languageButton(page, 'en').parentNode, group, 'the language buttons share a group');
+  assert.equal(group.getAttribute('role'), 'group');
+  assert.equal(group.getAttribute('aria-label'), expected.languageSwitch, 'language switch label');
+  assert.equal(page.run.getAttribute('title'), expected.runHint, 'Run tooltip');
+}
+
+test('only the shared keys have the same string in both languages', () => {
+  for (const key of Object.keys(strings.hu)) {
+    if (typeof strings.hu[key] !== 'string') continue;
+    if (SHARED_KEYS.includes(key)) assert.equal(strings.en[key], strings.hu[key], key);
+    else assert.notEqual(strings.en[key], strings.hu[key], `${key} is translated`);
+  }
+});
+
+test('index.html has no UI text: only the name, and keys into i18n.js where strings go', () => {
+  const page = fakeDocument();
+  const { texts, buttons } = visibleStrings(page);
+  assert.deepEqual(texts.filter((text) => text !== page.document.title).sort(), [...BRAND].sort());
+  assert.deepEqual(buttons, []);
+  assert.deepEqual(languages.map((l) => Boolean(languageButton(page, l))), [true, true], 'a button for each language');
+  assert.ok(page.document.querySelector('header').querySelectorAll('[data-lang]').length === 2, 'in the header');
+  for (const element of page.document.querySelectorAll('[data-i18n]')) {
+    assert.ok(element.getAttribute('data-i18n') in strings.hu, element.getAttribute('data-i18n'));
+  }
+});
+
+test('the page starts in Hungarian: every string from i18n.js, HU pressed', async () => {
+  const page = await openPage();
+  assertPageIn(page, 'hu');
+  assert.equal(page.status.textContent, strings.hu.statusStart);
+  assert.equal(page.run.textContent, 'Futtasd! Ctrl+Enter');
+  assert.equal(page.storage.getItem(STORAGE_KEY), null, 'nothing stored until the child switches');
+});
+
+test('EN switches every visible string to English, the status line too, and HU switches back', async () => {
+  const page = await openPage();
+  languageButton(page, 'en').click();
+  assertPageIn(page, 'en');
+  assert.equal(page.status.textContent, strings.en.statusStart);
+  assert.equal(page.run.textContent, 'Run! Ctrl+Enter');
+  assert.equal(page.storage.getItem(STORAGE_KEY), 'en');
+
+  page.editor.value = 'fd 10';
+  page.run.click();
+  assert.equal(page.status.textContent, 'Done!');
+  languageButton(page, 'hu').click();
+  assertPageIn(page, 'hu');
+  assert.equal(page.status.textContent, 'Kész!', 'the last result, said again in Hungarian');
+  assert.equal(page.storage.getItem(STORAGE_KEY), 'hu');
+
+  page.editor.value = 'fd 10\ntsz "nincsilyen';
+  page.run.click();
+  const message = (lang) => `I don't know the colour nincsilyen. Try one of these: ${
+    colors.map((color) => color.names[lang]).join(', ')}.`;
+  assert.equal(page.status.textContent, `2. sor: ${message('hu')}`);
+  const drawCalls = page.canvas.ctx.calls.length;
+  languageButton(page, 'en').click();
+  assert.equal(page.status.textContent, `Line 2: ${message('en')}`, 'the error, with colour names in English');
+  assert.equal(page.status.classList.contains('error'), true);
+  assert.equal(page.canvas.ctx.calls.length, drawCalls, 'switching does not run or draw the program again');
+  assert.equal(page.editor.value, 'fd 10\ntsz "nincsilyen', 'nor touch the program');
+});
+
+test('the language survives a reload; the editor then starts with the example in that language', async () => {
+  const storage = fakeStorage();
+  const first = await openPage({ storage });
+  languageButton(first, 'en').click();
+
+  const page = await openPage({ storage });
+  assertPageIn(page, 'en');
+  assert.equal(page.status.textContent, strings.en.statusStart);
+  assert.equal(page.editor.value, commands.find((command) => command.id === 'forward').example.en);
+  page.editor.value = 'fd 10\nfoo 5';
+  page.run.click();
+  assert.equal(page.status.textContent, "Line 2: I don't know how to foo.");
+});
+
+test('an unknown stored language or a blocked localStorage falls back to Hungarian', async () => {
+  for (const storage of [fakeStorage({ [STORAGE_KEY]: 'de' }), fakeStorage({ [STORAGE_KEY]: 'EN ' }), 'blocked']) {
+    const page = await openPage({ storage });
+    assertPageIn(page, 'hu');
+    languageButton(page, 'en').click();
+    assertPageIn(page, 'en');
+  }
+  const full = fakeStorage();
+  full.setItem = () => { throw new Error('QuotaExceededError'); };
+  const page = await openPage({ storage: full });
+  languageButton(page, 'en').click();
+  assertPageIn(page, 'en');
+});
+
+test('both keyword sets run the same whatever the UI language', async () => {
+  const page = await openPage();
+  page.layout();
+  const drawn = {};
+  for (const lang of languages) {
+    languageButton(page, lang).click();
+    for (const program of ['ism 4 [e 50 j 90] kiír 7', 'repeat 4 [fd 50 rt 90] print 7']) {
+      page.editor.value = program;
+      page.run.click();
+      assert.equal(page.status.textContent, strings[lang].statusDone);
+      assert.equal(page.output.textContent, '7');
+      drawn[`${lang} ${program}`] = lines(page.canvas);
+    }
+  }
+  const [first, ...rest] = Object.values(drawn);
+  assert.equal(first.length, 4);
+  for (const other of rest) assert.deepEqual(other, first);
+});
+
+test('the language switch is styled: the current language stands out', () => {
+  assert.match(css, /\.lang-switch \{[^}]*display: inline-flex;/);
+  assert.match(css, /\.lang-switch button\[aria-pressed="true"\] \{[^}]*background: var\(--accent\);/);
 });

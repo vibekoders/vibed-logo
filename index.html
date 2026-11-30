@@ -3,26 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>vibed-logo</title>
+  <title data-i18n="title"></title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="src/app.js"></script>
 </head>
 <body>
   <header class="bar">
     <h1 class="title"><span class="mark" aria-hidden="true">▲</span> vibed-logo</h1>
-    <button id="run" class="run" type="button" title="Ctrl+Enter">Futtasd! <kbd>Ctrl+Enter</kbd></button>
+    <div class="tools">
+      <div class="lang-switch" role="group" data-i18n-aria-label="languageSwitch">
+        <button type="button" data-lang="hu" aria-pressed="false"></button>
+        <button type="button" data-lang="en" aria-pressed="false"></button>
+      </div>
+      <button id="run" class="run" type="button" data-i18n-title="runHint"><span data-i18n="run"></span> <kbd data-i18n="runShortcut"></kbd></button>
+    </div>
   </header>
   <main class="workspace">
     <section class="pane editor-pane">
-      <label for="editor" class="pane-label">Program</label>
+      <label for="editor" class="pane-label" data-i18n="editorLabel"></label>
       <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
-      <div class="pane-label output-label" id="output-label">Kiírás</div>
+      <div class="pane-label output-label" id="output-label" data-i18n="outputLabel"></div>
       <pre id="output" class="output" aria-labelledby="output-label" aria-live="polite"></pre>
     </section>
-    <section class="pane canvas-pane" aria-label="Rajzlap">
+    <section class="pane canvas-pane" data-i18n-aria-label="canvasLabel">
       <canvas id="canvas"></canvas>
     </section>
   </main>
-  <p id="status" class="status" role="status" aria-live="polite">Írj egy programot, és nyomd meg a Futtasd! gombot.</p>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
 </body>
 </html>

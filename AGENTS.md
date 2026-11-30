@@ -57,6 +57,10 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 - `src/errors.js`: `LogoError`, the messages per code (`formatMessage(code, params, lang)`;
   `error.message` is English, the UI formats with its own language), `show(value)`, which
   writes numbers with at most 15 significant digits (print and messages use it).
+- `src/i18n.js`: every UI string, keyed, in `hu` and `en` (the same keys; a test checks), and
+  `translate(lang, key, params)`. `index.html` holds no UI text: it marks elements with
+  `data-i18n="key"` (text) or `data-i18n-title` / `data-i18n-aria-label` (attributes), and
+  `app.js` fills them in for the UI language at load and on every HU / EN switch.
 - `src/render.js` (canvas) and `src/app.js` (UI wiring) are the only browser-only modules.
 
 ## Rules
@@ -79,8 +83,13 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 - Red-green TDD. Test through `run()` and `tokenize()`, asserting on segments, turtle
   state, output and error codes; never on pixels or private helpers.
 - Every command table example must run without errors (`test/commands.test.js`).
+- No UI text in `index.html` or `app.js`: a new string goes into `src/i18n.js` in both
+  languages and is marked in the markup. Error messages stay in `src/errors.js`.
+- `localStorage` keys start with `vibed-logo.` (`vibed-logo.language` is the UI language).
+  Reading or writing storage may throw; the page must keep working without it.
 - `render.js` and `app.js` are tested in Node with the fake DOM and recording canvas context
-  in `test/fake-dom.js` (`test/render.test.js`, `test/app.test.js`); repository files are
+  in `test/fake-dom.js` (`test/render.test.js`, `test/app.test.js`); the fake DOM is built
+  from the real `index.html`, and `fakeStorage()` stands in for `localStorage`; repository files are
   checked as plain text in `test/repo.test.js`. No browser or test dependencies.
 
 ## Language reference
