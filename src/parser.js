@@ -1,6 +1,7 @@
 // Turns tokens into a list of instructions, using the command table to know how many inputs
 // each command takes. Nodes:
 //   { type: 'call', name, command, args, line, col }   name as written, command from the table
+//                                                       or a procedure defined with to ... end
 //   { type: 'number', value, line, col }
 //   { type: 'word', value, line, col }                  a quoted word ("red gives red),
 //                                                       or a word inside a list
@@ -18,12 +19,15 @@
 //                                                       op's line and col are the operator's
 //
 // An instruction is any expression: the interpreter complains about one that is not a command.
+// A definition (to name :input ... end) is not an instruction: its body goes into the
+// procedure, which every call of it shares.
 // Expressions follow UCBLogo: * and / bind tighter than + and -, a unary minus tighter than
 // both, and a command's inputs are whole expressions (fd :side * 2). A minus sign is unary
 // when no complete expression comes before it, or when the lexer marked it unary (fd 3 -:a).
 
-import { findCommand } from './commands.js';
+import { commands, findCommand } from './commands.js';
 import { LogoError } from './errors.js';
+import { foldName } from './names.js';
 
 // Lists and parentheses deeper than this (together) are a syntax error, so deep nesting cannot
 // overflow the stack.
@@ -35,7 +39,10 @@ const LEVELS = [['+', '-'], ['*', '/']];
 const JOINS = new Set(['number', 'word', 'quoted', 'variable', 'punctuation', '(', ')', ...LEVELS.flat()]);
 
 export function parse(tokens) {
-  const { close, tooDeep, innermostUnclosed } = matchBrackets(tokens);
+  const { close, closeParen, tooDeep, innermostUnclosed } = matchBrackets(tokens);
+  // Procedures are collected first, so a call above its definition parses by its arity.
+  const { definitions, procedures } = collectDefinitions(tokens, close, closeParen);
+  const lookup = (name) => findCommand(name) ?? procedures.get(foldName(name));
   // The node of each list parsed so far, by the index of its [.
   const nodes = new Map();
   let pos = 0;
@@ -45,6 +52,8 @@ export function parse(tokens) {
   let openParens = 0;
   // How deep lists and parentheses are nested here.
   let depth = 0;
+  // The index of the end of the procedure being parsed (-1 outside procedures).
+  let bodyEnd = -1;
 
   function enter(token) {
     if (++depth > MAX_NESTING) {
@@ -61,7 +70,7 @@ export function parse(tokens) {
   }
 
   function parseCall(token) {
-    const command = findCommand(token.value);
+    const command = lookup(token.value);
     if (!command) throw new LogoError('unknownCommand', { name: token.value }, token);
     const args = command.inputs.map((input) => parseExpression(token, input.type));
     return { type: 'call', name: token.value, command, args, line: token.line, col: token.col };
@@ -105,7 +114,7 @@ export function parse(tokens) {
 
   function parsePrimary(caller, type) {
     const token = tokens[pos];
-    if (token === undefined || token.type === ']' || token.type === ')') {
+    if (token === undefined || token.type === ']' || token.type === ')' || pos === bodyEnd) {
       if (token?.type === ']' && openLists === 0) throw new LogoError('unmatchedBracket', { bracket: ']' }, token);
       if (token?.type === ')' && openParens === 0) throw new LogoError('unmatchedBracket', { bracket: ')' }, token);
       throw new LogoError('notEnoughInputs', { name: caller.value }, caller);
@@ -118,7 +127,11 @@ export function parse(tokens) {
     // * 3: an operator with nothing before it.
     if (LEVELS.flat().includes(token.type)) throw new LogoError('notEnoughInputs', { name: token.value }, token);
     if (token.type === 'word') {
-      const command = findCommand(token.value);
+      const command = lookup(token.value);
+      // A definition can only start outside lists, expressions and other procedures, and the
+      // end of one is never read as an instruction.
+      if (command?.id === 'to') throw new LogoError('misplacedTo', { name: token.value }, token);
+      if (command?.id === 'end') throw new LogoError('endWithoutTo', { name: token.value }, token);
       if (command && !command.outputs && caller) {
         // repeat 4 fd 10: the child forgot the brackets, which says more than notAReporter.
         if (type === 'list') throw new LogoError('notAList', { name: caller.value, value: token.value }, token);
@@ -134,7 +147,9 @@ export function parse(tokens) {
   // (2 + 3) * 4. As an instruction, (fd 10) is fd 10.
   function parseParenthesized(open, caller, type) {
     const first = tokens[pos];
-    if (first === undefined || first.type === ']') throw new LogoError('unmatchedBracket', { bracket: '(' }, open);
+    if (first === undefined || first.type === ']' || pos === bodyEnd) {
+      throw new LogoError('unmatchedBracket', { bracket: '(' }, open);
+    }
     if (first.type === ')') throw new LogoError('emptyParentheses', {}, open);
     enter(open);
     openParens++;
@@ -151,10 +166,12 @@ export function parse(tokens) {
     throw new LogoError('tooMuchInParentheses', {}, open);
   }
 
-  // Whether a ) closes the parenthesis that is open at k, before the end of the current list.
+  // Whether a ) closes the parenthesis that is open at k, before the end of the current list
+  // or procedure.
   function hasCloseParen(k) {
     let parens = 0;
-    for (; k < tokens.length; k++) {
+    const limit = bodyEnd === -1 ? tokens.length : bodyEnd;
+    for (; k < limit; k++) {
       const type = tokens[k].type;
       if (type === '[') k = close[k] === -1 ? tokens.length : close[k];
       else if (type === ']') return false;
@@ -236,29 +253,144 @@ export function parse(tokens) {
     }
   }
 
+  // to name :input ... end: the body is parsed into the procedure; the definition itself is
+  // not an instruction. Inside the body, its end stops a command short like a ] does.
+  function parseDefinition(definition) {
+    if (definition.error) throw definition.error;
+    const { procedure, bodyStart, end, stop } = definition;
+    pos = bodyStart;
+    bodyEnd = end === -1 ? tokens.length : end;
+    // A to the body reads as an input is misplacedTo; one it reaches between instructions
+    // means this procedure has no end.
+    while (pos < stop) procedure.body.push(parseInstruction());
+    // Only an unclosed [ leaves a body without its end, and parsing it has thrown already.
+    if (end === -1) throw definition.missingEnd;
+    bodyEnd = -1;
+    pos = end + 1;
+  }
+
   const program = [];
-  while (pos < tokens.length) program.push(parseInstruction());
+  while (pos < tokens.length) {
+    const definition = definitions.get(pos);
+    if (definition) parseDefinition(definition);
+    else program.push(parseInstruction());
+  }
   return program;
 }
 
+const keyword = (token) => (token?.type === 'word' ? findCommand(token.value)?.id : undefined);
+
+// Finds every to ... end outside lists, before anything is parsed, so a procedure can be
+// called above its definition. definitions maps the index of each such to to
+// { procedure, bodyStart, end, stop, error, missingEnd }: end is the index of its end (-1 if
+// there is none), stop that of the token its body stops at, error the syntax error to report
+// when the parser reaches the to, if any.
+// procedures maps the folded name of each well-named procedure to a command-like
+// { name, params, inputs, outputs: false, body }, whose body the parser fills in.
+// A to before the end of the one above means that one has no end: children forget the end
+// far more often than they try to define a procedure inside another.
+function collectDefinitions(tokens, close, closeParen) {
+  const definitions = new Map();
+  const procedures = new Map();
+  let i = 0;
+  while (i < tokens.length) {
+    if (tokens[i].type === '[') {
+      i = close[i] === -1 ? tokens.length : close[i] + 1;
+      continue;
+    }
+    if (keyword(tokens[i]) !== 'to') {
+      i++;
+      continue;
+    }
+    const to = tokens[i];
+    // The name, like the inputs, is on the to line only: a word on the next line is the body.
+    const nameToken = tokens[i + 1]?.line === to.line ? tokens[i + 1] : undefined;
+    const error = nameError(to, nameToken, procedures);
+    let k = nameToken?.type === 'word' && keyword(nameToken) !== 'end' ? i + 2 : i + 1;
+    const params = [];
+    // As in UCBLogo, the inputs are on the to line too: a :name on the next line is the body.
+    while (tokens[k]?.type === 'variable' && tokens[k].line === to.line) params.push(foldName(tokens[k++].value));
+    const bodyStart = k;
+    let end = -1;
+    let unclosed = false;
+    // The index of the ) that closes the parentheses we are inside (-1 outside them): a to in
+    // there is left to the parser, which reports it as misplacedTo.
+    let parenClose = -1;
+    while (k < tokens.length) {
+      if (tokens[k].type === '[') {
+        unclosed = close[k] === -1;
+        k = unclosed ? tokens.length : close[k] + 1;
+      } else if (keyword(tokens[k]) === 'end') {
+        end = k;
+        break;
+      } else if (keyword(tokens[k]) === 'to' && k > parenClose) {
+        break;
+      } else {
+        if (tokens[k].type === '(' && k > parenClose) parenClose = closeParen[k];
+        k++;
+      }
+    }
+    const procedure = { name: nameToken?.value, params, inputs: params.map(() => ({ type: 'any' })), outputs: false, body: [] };
+    if (!error) procedures.set(foldName(procedure.name), procedure);
+    const missingEnd = end === -1 ? new LogoError('missingEnd', { name: procedure.name, end: endName(to) }, to) : null;
+    // An unclosed [ in the body is the real mistake: parsing the body reports it. So is a to
+    // the body reads as an input (print to q): only parsing tells it from one between
+    // instructions.
+    const parseFirst = unclosed || k < tokens.length;
+    definitions.set(i, { procedure, bodyStart, end, stop: k, error: error ?? (parseFirst ? null : missingEnd), missingEnd });
+    i = end === -1 ? k : end + 1;
+  }
+  return { definitions, procedures };
+}
+
+// What is wrong with the name after to, if anything.
+function nameError(to, token, procedures) {
+  if (token === undefined) return new LogoError('notEnoughInputs', { name: to.value }, to);
+  if (token.type !== 'word') return new LogoError('wrongInputType', { name: to.value, value: token.text }, token);
+  if (findCommand(token.value)) return new LogoError('primitiveRedefined', { name: token.value }, token);
+  if (procedures.has(foldName(token.value))) return new LogoError('procedureDefinedTwice', { name: token.value }, token);
+  return null;
+}
+
+// The name of end in the language the to was written in: tanuld ... vége, to ... end.
+function endName(to) {
+  const lang = findCommand(to.value).names.hu.some((name) => foldName(name) === foldName(to.value)) ? 'hu' : 'en';
+  return commands.find((command) => command.id === 'end').names[lang][0];
+}
+
 // One pass over the tokens: close[i] is the index of the ] matching the [ at i (-1 if there is
-// none), tooDeep the index of the first [ nested more than MAX_NESTING deep (Infinity if none),
+// none), closeParen[i] that of the ) matching the ( at i in the same list (-1 if there is none),
+// tooDeep the index of the first [ nested more than MAX_NESTING deep (Infinity if none),
 // innermostUnclosed the index of the last [ left open: every unclosed [ contains it.
 // A ] that closes nothing is left for the parser to report where it meets it.
 function matchBrackets(tokens) {
   const close = new Array(tokens.length);
+  const closeParen = new Array(tokens.length);
   const open = [];
+  // The open parentheses of each list we are inside, the program's first.
+  const parens = [[]];
   let tooDeep = Infinity;
   tokens.forEach((token, i) => {
     if (token.type === '[') {
       open.push(i);
+      parens.push([]);
       close[i] = -1;
       if (open.length > MAX_NESTING && tooDeep === Infinity) tooDeep = i;
-    } else if (token.type === ']' && open.length > 0) {
-      close[open.pop()] = i;
+    } else if (token.type === ']') {
+      if (open.length > 0) {
+        close[open.pop()] = i;
+        parens.pop();
+      } else {
+        parens[0] = [];
+      }
+    } else if (token.type === '(') {
+      parens.at(-1).push(i);
+      closeParen[i] = -1;
+    } else if (token.type === ')' && parens.at(-1).length > 0) {
+      closeParen[parens.at(-1).pop()] = i;
     }
   });
-  return { close, tooDeep, innermostUnclosed: open.at(-1) };
+  return { close, closeParen, tooDeep, innermostUnclosed: open.at(-1) };
 }
 
 // The runtime value of a literal node: a number, a word (string) or a list (array). A quoted

@@ -29,14 +29,22 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   instruction that is not a command call is a runtime `noCommand`. Syntax errors are thrown here, so nothing runs.
   The `[ ... ]` given to a `list` input is an instruction list: a `list` node with a `body`
   of parsed instructions, so errors inside it are syntax errors too.
+  `to name :input ... end` definitions are collected before parsing (calls may come first);
+  a call of a procedure is a `call` node whose `command` is the procedure
+  `{ name, params, inputs, outputs: false, body }`. `to` and `end` are keyword entries in the
+  command table (no `run`); the parser recognises them by `id`.
 - `src/interpreter.js`: `run(source, { maxSteps })` → `{ turtle: { x, y, heading, visible },
   segments, output, error }`; `output` is the array of lines `print` wrote. Input types (`number`, `word`, `list`) are checked at run time; a
   `word` input takes a quoted word or a number. Every primitive
   call, reporters included, is a step; more than `maxSteps` (default 1,000,000; a bad value
   throws `TypeError`/`RangeError`) stops the run with `tooLong`.
-  Primitives get `ctx = { turtle, runList(list), repcounts, variables, output }`: run an
+  Primitives get `ctx = { turtle, runList(list), repcounts, variables, output, stop() }`: run an
   instruction list with `ctx.runList(list)`, never by walking the parse tree themselves;
   `variables` is a `Map` keyed by `foldName(name)`, so variable names fold like command names.
+  It always holds the innermost binding: a procedure call binds its inputs there and puts the
+  outer values back when it returns (dynamic scope). Procedure calls are steps too, and
+  procedures and instruction lists may run at most `MAX_DEPTH` (500) inside each other
+  (`tooDeep`), so recursion never overflows the JavaScript stack.
   Infix operators are syntax, not primitives: they are not in the command table and are not
   steps; their errors use the operator as `params.name`.
 - `src/turtle.js`: turtle state, its pen, and the segments `{ x1, y1, x2, y2, color, width }`

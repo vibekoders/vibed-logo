@@ -9,9 +9,11 @@
 //   outputs  false for commands, or the type of the value a reporter outputs
 //   doc      { en, hu }, one line
 //   example  { en, hu }, a program that runs without errors
-//   run      (ctx, args) => value, ctx is { turtle, runList(list), repcounts, variables, output }
-//            (repcounts: the round of each running repeat, innermost last; variables: values
-//            by foldName() of the name; output: the lines printed so far)
+//   run      (ctx, args) => value, ctx is { turtle, runList(list), repcounts, variables, output,
+//            stop() } (repcounts: the round of each running repeat, innermost last; variables:
+//            values by foldName() of the name; output: the lines printed so far; stop() returns
+//            from the running procedure). The keywords to and end have no run: the parser
+//            reads them.
 
 import { findColor } from './colors.js';
 import { LogoError, show } from './errors.js';
@@ -246,6 +248,51 @@ export const commands = [
     example: { en: 'print 2 + 3 * 4', hu: 'kiír 2 + 3 * 4' },
     // A list is printed without its outer brackets, as in UCBLogo.
     run: ({ output }, [value]) => { output.push(Array.isArray(value) ? show(value).slice(1, -1) : show(value)); },
+  },
+  {
+    id: 'stop',
+    names: { en: ['stop'], hu: ['állj'] },
+    inputs: [],
+    outputs: false,
+    doc: {
+      en: 'Stops the procedure that is running; the program goes on after where it was called.',
+      hu: 'Befejezi a futó eljárást; a program ott folytatódik, ahonnan meghívták.',
+    },
+    example: {
+      en: 'to line forward 50 stop forward 50 end line',
+      hu: 'tanuld vonal előre 50 állj előre 50 vége vonal',
+    },
+    run: (ctx) => ctx.stop(),
+  },
+  {
+    // A keyword, not a primitive: the parser reads to name :input ... end itself, so it has no run.
+    id: 'to',
+    names: { en: ['to'], hu: ['tanuld'] },
+    inputs: [],
+    outputs: false,
+    doc: {
+      en: 'Teaches the turtle a new procedure: to name :input ... end. Then use its name like a command.',
+      hu: 'Új eljárást tanít a teknőcnek: tanuld név :bemenet ... vége. Utána a nevével hívhatod, mint egy parancsot.',
+    },
+    example: {
+      en: 'to square :size repeat 4 [forward :size right 90] end square 100',
+      hu: 'tanuld négyzet :oldal ismételd 4 [előre :oldal jobbra 90] vége négyzet 100',
+    },
+  },
+  {
+    // A keyword, not a primitive: it ends the procedure that to started.
+    id: 'end',
+    names: { en: ['end'], hu: ['vége'] },
+    inputs: [],
+    outputs: false,
+    doc: {
+      en: 'Ends a procedure started with to.',
+      hu: 'Lezárja a tanuld-dal kezdett eljárást.',
+    },
+    example: {
+      en: 'to line forward 100 end line',
+      hu: 'tanuld vonal előre 100 vége vonal',
+    },
   },
 ];
 

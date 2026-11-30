@@ -1,7 +1,9 @@
 // run(source) executes a whole program from a clean state and returns
 // { turtle, segments, output, error }; output holds the lines print wrote, in order.
 // A syntax error means nothing runs; a runtime error keeps what was drawn before it.
-// A run may call at most maxSteps primitives, so an endless loop stops with tooLong.
+// A run may call at most maxSteps primitives and procedures, so an endless loop stops with
+// tooLong; procedures and instruction lists may run at most MAX_DEPTH inside each other, so
+// runaway recursion stops with tooDeep.
 
 import { LogoError, show } from './errors.js';
 import { tokenize } from './lexer.js';
@@ -10,6 +12,15 @@ import { foldName } from './names.js';
 import { Turtle } from './turtle.js';
 
 export const MAX_STEPS = 1_000_000;
+
+// How many procedures and instruction lists may run inside each other. Each level costs
+// JavaScript stack, so recursion stops with tooDeep long before the stack overflows: Node's
+// default stack holds about 1300 levels.
+export const MAX_DEPTH = 500;
+
+// What stop throws to return from the running procedure; never a LogoError, so it passes
+// through every primitive (repeat) on its way to the procedure call.
+const STOP = Symbol('stop');
 
 export function run(source, { maxSteps = MAX_STEPS } = {}) {
   // A mistake in how run() is called is the developer's, not the child's: no LogoError.
@@ -30,7 +41,23 @@ export function run(source, { maxSteps = MAX_STEPS } = {}) {
     output: [],
     steps: 0,
     maxSteps,
-    runList: (list) => runInstructions(bodies.get(list), ctx),
+    // How many procedures are running, and how many procedures and instruction lists are
+    // running inside each other.
+    calls: 0,
+    depth: 0,
+    runList: (list) => {
+      if (ctx.depth >= MAX_DEPTH) throw new LogoError('tooDeep', { limit: MAX_DEPTH });
+      ctx.depth++;
+      try {
+        runInstructions(bodies.get(list), ctx);
+      } finally {
+        ctx.depth--;
+      }
+    },
+    stop: () => {
+      if (ctx.calls === 0) throw new LogoError('notInsideProcedure');
+      throw STOP;
+    },
   };
   let error = null;
   try {
@@ -86,12 +113,38 @@ function evaluate(node, ctx) {
     return value;
   });
   if (++ctx.steps > ctx.maxSteps) throw new LogoError('tooLong', { limit: ctx.maxSteps }, node);
+  if (node.command.body) {
+    if (ctx.depth >= MAX_DEPTH) throw new LogoError('tooDeep', { name: node.name, limit: MAX_DEPTH }, node);
+    return callProcedure(node.command, args, ctx);
+  }
   try {
     return node.command.run(ctx, args);
   } catch (e) {
     // A primitive throws its LogoErrors without a position: they belong to this call.
     if (!(e instanceof LogoError) || e.line !== undefined) throw e;
     throw new LogoError(e.code, { name: node.name, ...e.params }, node);
+  }
+}
+
+// Runs a procedure with its inputs bound to args. Inputs are local with dynamic scope, as in
+// UCBLogo: the variables map holds the innermost binding of each name, and the outer one is
+// put back when the procedure returns.
+function callProcedure(procedure, args, ctx) {
+  const saved = procedure.params.map((name) => [name, ctx.variables.has(name), ctx.variables.get(name)]);
+  procedure.params.forEach((name, i) => ctx.variables.set(name, args[i]));
+  ctx.calls++;
+  ctx.depth++;
+  try {
+    runInstructions(procedure.body, ctx);
+  } catch (e) {
+    if (e !== STOP) throw e;
+  } finally {
+    ctx.calls--;
+    ctx.depth--;
+    for (const [name, had, value] of saved.reverse()) {
+      if (had) ctx.variables.set(name, value);
+      else ctx.variables.delete(name);
+    }
   }
 }
 
