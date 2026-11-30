@@ -25,3 +25,12 @@ otherwise; the owner reviews them.
 - Decided: the `.github/workflows/test.yml` the issue asks for was treated as in scope, not a CI change needing a human. Why: PRD.md says "CI runs the tests on every push", and the workflow only runs `node --test`.
 - Open review findings (shipped anyway after round 3): none left open. The four round-3 findings (workspace grid test, canvas CSS size test, redraw on pixel-ratio change, bounded status line) were fixed after round 3 without a fourth Codex round.
 - Not verified: the page was never loaded over `python3 -m http.server` (auto mode blocked starting a server). It is checked with fake-DOM tests and a Playwright run on the files.
+
+## #2 Add the UCBLogo manual as the language reference
+
+- Decided: the manual was taken from the head of `master` (`9759803`, 2026-11-22) and the README also names the commit that last changed the file (`ebb9c42`). Why: the newest text, and either SHA reproduces the same bytes.
+- Decided: the upstream `LICENSE` (GPL-3.0 text) is vendored unmodified as `docs/references/ucblogo-LICENSE`. Why: GPL-3.0 section 4 asks that verbatim copies come with a copy of the licence.
+- Decided: byte-identity is checked offline in `test/repo.test.js` by recomputing each file's git blob SHA-1 and comparing it with the hash recorded in the README (verified once against the GitHub API). Why: no network in tests, and the blob hash is what upstream's git stores.
+- Decided: AGENTS.md and the README suggest `grep -n -i -A15 '^@cindex repeat[[:space:]]*$'` instead of the issue's `'^@item repeat'`. Why: the manual has no `@item <primitive>` lines, so that pattern finds nothing; most primitives and many abbreviations (e.g. `fd`) have their own `@cindex` line; for those that do not (e.g. `TS`, `WORD?`, which only appear in the usage lines), the docs fall back to the full primitive name or `grep -n -i -w 'ts'`.
+- Decided: provenance was verified by the orchestrator through the GitHub API (Codex's sandbox has no network): both vendored files are byte-identical to upstream commit 9759803, and the repo licence is GPL-3.0. Why: the review could not check it offline.
+- Open review findings (shipped anyway after round 3): none left open. The round-3 finding (not every abbreviation has an `@cindex` entry) was fixed after round 3 without a fourth Codex round.

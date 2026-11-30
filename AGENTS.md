@@ -52,3 +52,14 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 - `render.js` and `app.js` are tested in Node with the fake DOM and recording canvas context
   in `test/fake-dom.js` (`test/render.test.js`, `test/app.test.js`); repository files are
   checked as plain text in `test/repo.test.js`. No browser or test dependencies.
+
+## Language reference
+
+- When the behaviour of a primitive or of the language is unclear, follow UCBLogo unless
+  `PRD.md` says otherwise. The UCBLogo manual is `docs/references/ucblogo.texi` (source,
+  commit and GPL licence in `docs/references/README.md`); never edit it.
+- It is about 8000 lines: search it instead of reading it whole. Most primitives and many
+  abbreviations have a `@cindex` line followed by their usage and description:
+  `grep -n -i -A15 '^@cindex repeat[[:space:]]*$' docs/references/ucblogo.texi`.
+  When that finds nothing (e.g. `TS`, `WORD?`), search by the full primitive name, or grep
+  the usage lines for the whole word: `grep -n -i -w 'ts' docs/references/ucblogo.texi`.
