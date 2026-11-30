@@ -29,8 +29,31 @@ result; you do not review or fix the code yourself.
    } > "$P.prompt.md"
    ```
 
+   Then save a snapshot of the working tree (tracked and untracked files) as a git tree,
+   through a temporary index so the real index is untouched and nothing is committed:
+
+   ```sh
+   cp .git/index "$P.index"
+   GIT_INDEX_FILE="$P.index" git add -A
+   GIT_INDEX_FILE="$P.index" git write-tree > "$P.tree"
+   rm "$P.index"
+   ```
+
    From round 2 on, append the previous round's findings under a `## Previous findings`
-   heading, so Codex checks whether they were really fixed.
+   heading, so Codex checks whether they were really fixed, and the diff of what changed
+   since the previous round's snapshot under `## Changes since the previous round`:
+
+   ```sh
+   PREV=/tmp/codex-review-$N-$((ROUND - 1))
+   { echo; echo "## Previous findings"; echo; cat "$PREV.md"
+     echo; echo "## Changes since the previous round"; echo; echo '```diff'
+     git diff "$(cat "$PREV.tree")" "$(cat "$P.tree")"
+     echo '```'
+   } >> "$P.prompt.md"
+   ```
+
+   If `$PREV.tree` is missing (the previous round ran before this step existed), say so in
+   your report and append only the previous findings.
 
 2. Run Codex. It can take several minutes: give the command a 10-minute timeout.
 
