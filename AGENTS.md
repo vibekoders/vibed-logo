@@ -32,7 +32,9 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   `to name :input ... end` definitions are collected before parsing (calls may come first);
   a call of a procedure is a `call` node whose `command` is the procedure
   `{ name, params, inputs, outputs: false, body }`. `to` and `end` are keyword entries in the
-  command table (no `run`); the parser recognises them by `id`.
+  command table (no `run`); the parser recognises them by `id`. An unknown command is
+  `unknownCommand` with `params.suggestion`, the closest primitive or procedure name
+  (`closestName()` in `src/names.js`), when one is close enough.
 - `src/interpreter.js`: `run(source, { maxSteps, random })` → `{ turtle: { x, y, heading, visible },
   segments, output, error }`; `output` is the array of lines `print` wrote. Input types (`number`, `word`, `list`, `boolean`) are checked at run time; a
   `word` input takes a quoted word or a number, a `boolean` input the word `true` or `false` in
@@ -54,11 +56,12 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   it draws; `color` is a colour `id` from `src/colors.js`, which only `render.js` turns into CSS.
 - `src/commands.js`: the command table, `foldName()` (from `src/names.js`) and `findCommand()`.
 - `src/colors.js`: the one table of pen colours (`id`, `names.{en,hu}`, `css`) and `findColor()`.
-- `src/errors.js`: `LogoError`, the messages per code (`formatMessage(code, params, lang)`;
-  `error.message` is English, the UI formats with its own language), `show(value)`, which
+- `src/errors.js`: `LogoError` (`error.message` is English; the UI formats the code with
+  its own language), `formatMessage` re-exported from `i18n.js`, and `show(value)`, which
   writes numbers with at most 15 significant digits (print and messages use it).
 - `src/i18n.js`: every UI string, keyed, in `hu` and `en` (the same keys; a test checks), and
-  `translate(lang, key, params)`. `index.html` holds no UI text: it marks elements with
+  `translate(lang, key, params)`; also `errorMessages`, one message per `LogoError` code in
+  both languages, and `formatMessage(code, params, lang)` (English by default). `index.html` holds no UI text: it marks elements with
   `data-i18n="key"` (text) or `data-i18n-title` / `data-i18n-aria-label` (attributes), and
   `app.js` fills them in for the UI language at load and on every HU / EN switch.
 - `src/render.js` (canvas) and `src/app.js` (UI wiring) are the only browser-only modules.
@@ -72,7 +75,10 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   names may fold to the same name (a test checks this).
 - Everything except `render.js` and `app.js` is pure and runs in Node: no DOM, no globals.
 - User mistakes are `LogoError(code, params, { line, col })`, never plain `Error`s. Add a
-  message for every new code in `src/errors.js`. `run()` returns them instead of throwing.
+  message for every new code to `errorMessages` in `src/i18n.js`, in both languages
+  (`test/messages.test.js` collects the thrown codes and needs a sample of its params).
+  Hungarian messages put a name or value after a colon (`Ehhez több bemenet kell: fd.`), so
+  no article (a / az) has to agree with it. `run()` returns them instead of throwing.
   A syntax error means nothing runs; a runtime error keeps what was drawn before it.
 - A primitive's `run` (and `turtle.js`) throws `LogoError(code, params)` without a position;
   the interpreter adds the call's `name` to the params and its line and col.
@@ -84,7 +90,7 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   state, output and error codes; never on pixels or private helpers.
 - Every command table example must run without errors (`test/commands.test.js`).
 - No UI text in `index.html` or `app.js`: a new string goes into `src/i18n.js` in both
-  languages and is marked in the markup. Error messages stay in `src/errors.js`.
+  languages and is marked in the markup (or set by `app.js` from `translate()`).
 - `localStorage` keys start with `vibed-logo.` (`vibed-logo.language` is the UI language).
   Reading or writing storage may throw; the page must keep working without it.
 - `render.js` and `app.js` are tested in Node with the fake DOM and recording canvas context

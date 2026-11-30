@@ -185,11 +185,11 @@ test('a syntax error clears the old drawing; a runtime error shows what was draw
   assert.deepEqual(turtleAt(canvas), [0, 120]);
 });
 
-test('an error shows the line and an English message in the status line', async () => {
+test('an error shows the line and the message in the UI language in the status line', async () => {
   const { editor, run, status } = await openPage();
   editor.value = 'előre 10\nfoo 5';
   run.click();
-  assert.equal(status.textContent, "2. sor: I don't know how to foo.");
+  assert.equal(status.textContent, '2. sor: Nem tudom, mit jelent: foo.');
   assert.equal(status.classList.contains('error'), true);
   editor.value = 'fd 10';
   run.click();
@@ -212,7 +212,7 @@ test('an unknown colour lists the valid colour names in the UI language, Hungari
   const { editor, run, status } = await openPage();
   editor.value = 'fd 10\ntsz "nincsilyen';
   run.click();
-  assert.equal(status.textContent, `2. sor: I don't know the colour nincsilyen. Try one of these: ${
+  assert.equal(status.textContent, `2. sor: Nem ismerem ezt a színt: nincsilyen. Válassz ezek közül: ${
     colors.map((color) => color.names.hu).join(', ')}.`);
   assert.equal(status.classList.contains('error'), true);
 });
@@ -444,12 +444,12 @@ test('EN switches every visible string to English, the status line too, and HU s
 
   page.editor.value = 'fd 10\ntsz "nincsilyen';
   page.run.click();
-  const message = (lang) => `I don't know the colour nincsilyen. Try one of these: ${
-    colors.map((color) => color.names[lang]).join(', ')}.`;
-  assert.equal(page.status.textContent, `2. sor: ${message('hu')}`);
+  const names = (lang) => colors.map((color) => color.names[lang]).join(', ');
+  assert.equal(page.status.textContent, `2. sor: Nem ismerem ezt a színt: nincsilyen. Válassz ezek közül: ${names('hu')}.`);
   const drawCalls = page.canvas.ctx.calls.length;
   languageButton(page, 'en').click();
-  assert.equal(page.status.textContent, `Line 2: ${message('en')}`, 'the error, with colour names in English');
+  assert.equal(page.status.textContent, `Line 2: I don't know the colour nincsilyen. Try one of these: ${names('en')}.`,
+    'the error, in English with colour names in English');
   assert.equal(page.status.classList.contains('error'), true);
   assert.equal(page.canvas.ctx.calls.length, drawCalls, 'switching does not run or draw the program again');
   assert.equal(page.editor.value, 'fd 10\ntsz "nincsilyen', 'nor touch the program');
@@ -505,4 +505,76 @@ test('both keyword sets run the same whatever the UI language', async () => {
 test('the language switch is styled: the current language stands out', () => {
   assert.match(css, /\.lang-switch \{[^}]*display: inline-flex;/);
   assert.match(css, /\.lang-switch button\[aria-pressed="true"\] \{[^}]*background: var\(--accent\);/);
+});
+
+// The text the editor has selected.
+const selected = (editor) => editor.value.slice(editor.selectionStart, editor.selectionEnd);
+
+test('clicking the error selects its line in the editor', async () => {
+  const page = await openPage();
+  const { editor, run, status, document } = page;
+  editor.value = 'fd 10\nrt 90\nfdd 20\nfd 5';
+  run.click();
+  assert.equal(status.textContent, '3. sor: Nem tudom, mit jelent: fdd. Erre gondoltál: fd?');
+  status.click();
+  assert.equal(selected(editor), 'fdd 20');
+  assert.equal(editor.selectionStart, 'fd 10\nrt 90\n'.length);
+  assert.equal(document.activeElement, editor, 'the editor has the focus, so the selection shows');
+
+  for (const [program, line] of [
+    ['foo', 'foo'],
+    ['fd 10\n\nfd [10', 'fd [10'],
+    ['fd 10\r\nfd 20\r\nsetpc "nocolor\r\nfd 5', 'setpc "nocolor'],
+    ['to sq\n  fd 10\n  fdd 10\nend\nsq', '  fdd 10'],
+    ['fd 10\nrepeat 2 [\n  fd 10\n  rt 1e400\n]', '  rt 1e400'],
+  ]) {
+    editor.value = program;
+    run.click();
+    editor.setSelectionRange(0, 0);
+    status.click();
+    assert.equal(selected(editor), line, program);
+  }
+});
+
+test('the error can be chosen with the keyboard, and tells how it can be clicked', async () => {
+  const page = await openPage();
+  const { editor, run, status } = page;
+  assert.equal(status.hasAttribute('tabindex'), false, 'no error, nothing to choose');
+  editor.value = 'fd 10\nfoo';
+  run.click();
+  assert.equal(status.getAttribute('tabindex'), '0');
+  assert.equal(status.getAttribute('title'), strings.hu.statusErrorHint);
+  assert.match(css, /\.status\.error \{[^}]*cursor: pointer;/, 'the error looks clickable');
+  status.dispatch('keydown', { key: 'Enter' });
+  assert.equal(selected(editor), 'foo');
+  languageButton(page, 'en').click();
+  assert.equal(status.getAttribute('title'), strings.en.statusErrorHint);
+  editor.value = 'fd 10';
+  run.click();
+  assert.equal(status.hasAttribute('tabindex'), false);
+  assert.equal(status.hasAttribute('title'), false);
+});
+
+test('without an error, clicking the status line leaves the editor alone', async () => {
+  const page = await openPage();
+  const { editor, run, status, document } = page;
+  editor.value = 'fd 10\nfd 20';
+  page.status.click();
+  run.click();
+  editor.setSelectionRange(3, 5);
+  status.click();
+  assert.deepEqual([editor.selectionStart, editor.selectionEnd], [3, 5]);
+  assert.equal(document.activeElement, undefined);
+});
+
+test('after the program changed, clicking the error selects the same line number, if it still exists', async () => {
+  const { editor, run, status } = await openPage();
+  editor.value = 'fd 10\nfd 20\nfoo';
+  run.click();
+  editor.value = 'fd 10\nbar\nbaz\nfd 1';
+  status.click();
+  assert.equal(selected(editor), 'baz');
+  editor.value = 'fd 10';
+  status.click();
+  assert.deepEqual([editor.selectionStart, editor.selectionEnd], [5, 5], 'no third line: the cursor goes to the end');
 });

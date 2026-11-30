@@ -90,6 +90,8 @@ class FakeElement extends FakeNode {
     this.tagName = tagName.toUpperCase();
     this.attributes = new Map(Object.entries(attributes));
     this.value = '';
+    this.selectionStart = 0;
+    this.selectionEnd = 0;
     const classes = new Set((attributes.class ?? '').split(/\s+/).filter(Boolean));
     this.classList = {
       add: (name) => classes.add(name),
@@ -102,6 +104,20 @@ class FakeElement extends FakeNode {
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   hasAttribute(name) { return this.attributes.has(name); }
+  removeAttribute(name) { this.attributes.delete(name); }
+
+  // The focused element is the document's activeElement.
+  focus() {
+    let root = this;
+    while (root.parentNode) root = root.parentNode;
+    root.activeElement = this;
+  }
+
+  // A text field's selection, as indexes into its value.
+  setSelectionRange(start, end) {
+    this.selectionStart = start;
+    this.selectionEnd = end;
+  }
 
   get textContent() {
     return this.childNodes.map((child) => (typeof child === 'string' ? child : child.textContent)).join('');

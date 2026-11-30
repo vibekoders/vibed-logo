@@ -1,10 +1,9 @@
 // UI wiring: the editor, the Run button (and Ctrl+Enter anywhere on the page), the status
-// line, the output panel, the canvas and the HU / EN switch. Every UI string comes from
+// line (clicking an error selects its line), the output panel, the canvas and the HU / EN switch. Every UI string comes from
 // i18n.js: index.html marks where each goes (data-i18n, data-i18n-<attribute>).
 
 import { commands } from './commands.js';
-import { formatMessage } from './errors.js';
-import { defaultLanguage, languages, strings, translate } from './i18n.js';
+import { defaultLanguage, formatMessage, languages, strings, translate } from './i18n.js';
 import { run } from './interpreter.js';
 import { render } from './render.js';
 
@@ -48,17 +47,45 @@ editor.value = commands.find((command) => command.id === 'forward').example[lang
 let result = run('');
 let ran = false;
 
-// The status line: a hint before the first run, then the last run's result. Error messages
-// are still English, but names they list (e.g. colours) follow the UI language.
+// The status line: a hint before the first run, then the last run's result, in the UI
+// language. An error can be clicked (or chosen with Tab and Enter) to select its line.
 function showStatus() {
   if (ran && result.error) {
     const { code, params, line } = result.error;
     status.textContent = translate(lang, 'statusError', { line, message: formatMessage(code, params, lang) });
     status.classList.add('error');
+    status.setAttribute('tabindex', '0');
+    status.setAttribute('title', translate(lang, 'statusErrorHint'));
   } else {
     status.textContent = translate(lang, ran ? 'statusDone' : 'statusStart');
     status.classList.remove('error');
+    status.removeAttribute('tabindex');
+    status.removeAttribute('title');
   }
+}
+
+// Selects line (1-based) of the editor, without its line break, and focuses the editor so the
+// selection shows. Lines end at CR, LF or CRLF, as in the lexer. A line the program no longer
+// has puts the cursor at the end.
+function selectLine(line) {
+  const text = editor.value;
+  const breaks = /\r\n|\r|\n/g;
+  let start = 0;
+  for (let n = 1; n < line; n++) {
+    if (!breaks.exec(text)) {
+      start = text.length;
+      break;
+    }
+    start = breaks.lastIndex;
+  }
+  breaks.lastIndex = start;
+  const end = start === text.length ? start : (breaks.exec(text)?.index ?? text.length);
+  editor.focus();
+  editor.setSelectionRange(start, end);
+}
+
+function selectErrorLine() {
+  if (ran && result.error) selectLine(result.error.line);
 }
 
 // Puts every string of the UI language on the page. Each language button names its own
@@ -106,6 +133,10 @@ for (const button of languageButtons) {
   button.addEventListener('click', () => switchLanguage(button.getAttribute('data-lang')));
 }
 runButton.addEventListener('click', execute);
+status.addEventListener('click', selectErrorLine);
+status.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) selectErrorLine();
+});
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();

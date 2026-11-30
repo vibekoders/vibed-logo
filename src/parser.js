@@ -28,7 +28,16 @@
 
 import { commands, findCommand } from './commands.js';
 import { LogoError } from './errors.js';
-import { foldName } from './names.js';
+import { closestName, foldName } from './names.js';
+
+// Every primitive's names in each language, for suggestions when a command is unknown, and the
+// language of each folded primitive name.
+const PRIMITIVE_NAMES = {
+  en: commands.flatMap((command) => command.names.en),
+  hu: commands.flatMap((command) => command.names.hu),
+};
+const LANGUAGE_OF = new Map(Object.entries(PRIMITIVE_NAMES)
+  .flatMap(([lang, names]) => names.map((name) => [foldName(name), lang])));
 
 // Lists, parentheses and reporters used as inputs (random random 5) deeper than this (together)
 // are a syntax error, so deep nesting cannot overflow the stack.
@@ -74,7 +83,16 @@ export function parse(tokens) {
 
   function parseCall(token) {
     const command = lookup(token.value);
-    if (!command) throw new LogoError('unknownCommand', { name: token.value }, token);
+    if (!command) {
+      // The closest primitive or procedure of the program, as the child might have meant it.
+      // On a tie the language the program's other primitives are mostly in wins (stz -> tsz
+      // after előre, st after fd), then the table order, then the procedures.
+      const [first, second] = programLanguage(tokens, close) === 'hu' ? ['hu', 'en'] : ['en', 'hu'];
+      const names = [...PRIMITIVE_NAMES[first], ...PRIMITIVE_NAMES[second],
+        ...[...procedures.values()].map((procedure) => procedure.name)];
+      const suggestion = closestName(token.value, names);
+      throw new LogoError('unknownCommand', suggestion ? { name: token.value, suggestion } : { name: token.value }, token);
+    }
     const args = command.inputs.map((input) => parseExpression(token, input.type));
     return { type: 'call', name: token.value, command, args, line: token.line, col: token.col };
   }
@@ -349,6 +367,37 @@ function collectDefinitions(tokens, close, closeParen) {
     i = end === -1 ? k : end + 1;
   }
   return { definitions, procedures };
+}
+
+// The language most of the program's primitive names are written in ('en' on a tie or none).
+// Only words in command position count: those outside lists and inside instruction lists, not
+// those in a list used as data (print [home sweet home]). The program may not parse, so the
+// lists a primitive takes as instructions are the next ones at its own level: no reporter
+// takes a list, so nothing else can come in between in a program that parses.
+function programLanguage(tokens, close) {
+  const count = { en: 0, hu: 0 };
+  // For each instruction list we are inside (the program first): how many of the next lists in
+  // it are instruction lists.
+  const pending = [0];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.type === '[') {
+      if (pending.at(-1) > 0) {
+        pending[pending.length - 1]--;
+        pending.push(0);
+      } else {
+        i = close[i] === -1 ? tokens.length : close[i];
+      }
+    } else if (token.type === ']') {
+      if (pending.length > 1) pending.pop();
+    } else if (token.type === 'word') {
+      const lang = LANGUAGE_OF.get(foldName(token.value));
+      if (lang) count[lang]++;
+      const lists = findCommand(token.value)?.inputs.filter((input) => input.type === 'list').length;
+      if (lists) pending[pending.length - 1] = lists;
+    }
+  }
+  return count.hu > count.en ? 'hu' : 'en';
 }
 
 // What is wrong with the name after to, if anything.
