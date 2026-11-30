@@ -1,11 +1,13 @@
-// UI wiring: the editor (kept in localStorage as the child types), Open and Save, the Run
-// button (and Ctrl+Enter anywhere on the page), the status line (clicking an error selects its
-// line), the output panel, the canvas and the HU / EN switch. Every UI string comes from
-// i18n.js: index.html marks where each goes (data-i18n, data-i18n-<attribute>).
+// UI wiring: the editor (kept in localStorage as the child types, or opened from a link), Open,
+// Save and Share, the Run button (and Ctrl+Enter anywhere on the page), the status line
+// (clicking an error selects its line), the output panel, the canvas and the HU / EN switch.
+// Every UI string comes from i18n.js: index.html marks where each goes (data-i18n,
+// data-i18n-<attribute>).
 
 import { defaultLanguage, formatMessage, languages, strings, translate } from './i18n.js';
 import { run } from './interpreter.js';
 import { render } from './render.js';
+import { MAX_LINK_LENGTH, programFromHash, shareLink } from './share.js';
 import { isProgramFileName, loadProgram, programFile, programName, readProgramFile, saveProgram } from './storage.js';
 
 const editor = document.querySelector('#editor');
@@ -17,6 +19,7 @@ const openButton = document.querySelector('#open');
 const fileInput = document.querySelector('#open-file');
 const saveButton = document.querySelector('#save');
 const downloadLink = document.querySelector('#download');
+const shareButton = document.querySelector('#share');
 const root = document.documentElement;
 const languageButtons = document.querySelectorAll('[data-lang]');
 // The elements whose text, or one of whose attributes, is a UI string; the markup is static.
@@ -46,15 +49,51 @@ function storedLanguage() {
 
 let lang = storedLanguage();
 
-// The editor starts with the program kept from the last visit or, on a first visit, with the
-// welcome program (the example of forward in the UI language, from the command table).
-editor.value = loadProgram(storage, lang);
+// The page's address and the clipboard, read once like the elements above.
+const { location, history } = globalThis;
+const clipboard = globalThis.navigator?.clipboard;
+
+// The editor starts with the program in the link that opened the page (#code=...) or else
+// with the program kept from the last visit or, on a first visit, with the welcome program
+// (the example of forward in the UI language, from the command table). A program from a link
+// is not kept until the child changes it (types, or opens a file); then the link leaves the
+// address bar, so a reload shows the changed program instead of the link's.
+const linked = programFromHash(location.hash);
+editor.value = linked ?? loadProgram(storage, lang);
+let linkInAddress = linked !== null;
+
+function setAddress(url) {
+  try {
+    history.replaceState(null, '', url);
+  } catch {
+    // The address stays as it was; the page goes on.
+  }
+}
+
+// A link to this page followed in the same tab only changes the fragment: open its program as
+// at load, after keeping what was typed. Like Open, it drops a slow file read in progress.
+function followLink() {
+  const text = programFromHash(location.hash);
+  if (text === null) return;
+  saveTyped();
+  openSequence++;
+  editor.value = text;
+  fileName = null;
+  linkInAddress = true;
+}
+
+function leaveLink() {
+  if (!linkInAddress) return;
+  linkInAddress = false;
+  setAddress(location.href.split('#')[0]);
+}
 
 // The program is kept as the child types: once typing pauses for SAVE_DELAY ms.
 const SAVE_DELAY = 500;
 let saveTimer = null;
 
 function saveSoon() {
+  leaveLink();
   openSequence++;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, SAVE_DELAY);
@@ -92,6 +131,7 @@ async function openChosenFile() {
     notice = { key: 'openFailed', params: { name: file.name } };
   } else {
     notice = null;
+    leaveLink();
     editor.value = text;
     fileName = programName(file.name);
     saveNow();
@@ -117,10 +157,37 @@ function saveTyped() {
   if (saveTimer !== null) saveNow();
 }
 
+// Share copies a link that opens the program (see share.js) and says so in the status line.
+// A blank program gets no link (it would open the recipient's own program; see programFromHash)
+// and a link too long for some browsers and chat apps is not offered: the status line says why.
+// When the clipboard refuses (or there is none), the link goes into the address bar for the
+// child to copy, like a program opened from a link, until the next edit.
+async function share() {
+  const text = editor.value;
+  const link = shareLink(location.href, text);
+  if (text.trim() === '') {
+    notice = { key: 'shareEmpty' };
+  } else if (link.length > MAX_LINK_LENGTH) {
+    notice = { key: 'shareTooLong' };
+  } else {
+    try {
+      await clipboard.writeText(link);
+      notice = { key: 'shareCopied' };
+    } catch {
+      // Typed while the clipboard answered: that link is out of date.
+      if (editor.value !== text) return;
+      setAddress(link);
+      linkInAddress = true;
+      notice = { key: 'shareNotCopied' };
+    }
+  }
+  showStatus();
+}
+
 let result = run('');
 let ran = false;
-// A message about a file that could not be opened, { key, params }, shown in the status line
-// until the next run or file.
+// A message about a file that could not be opened or about Share, { key, params }, shown in
+// the status line until the next run, file or share.
 let notice = null;
 
 // The status line: a hint before the first run, then the last run's result, in the UI
@@ -219,6 +286,8 @@ runButton.addEventListener('click', execute);
 openButton.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', openChosenFile);
 saveButton.addEventListener('click', download);
+shareButton.addEventListener('click', share);
+globalThis.addEventListener('hashchange', followLink);
 editor.addEventListener('input', saveSoon);
 // A reload or a closed tab hides the page first: keep what was typed since the last save.
 document.addEventListener('visibilitychange', saveTyped);

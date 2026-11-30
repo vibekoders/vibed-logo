@@ -187,3 +187,40 @@ export function fakeStorage(items = {}) {
     items: map,
   };
 }
+
+// The page's address bar: location (href, hash, pathname, search, live) and history, whose
+// replaceState changes the address without loading the page, as in the browser. replaced
+// lists every URL replaceState put there; go(url) plays following a link within the page.
+export function fakeAddress(url = 'https://example.org/vibed-logo/') {
+  let current = new URL(url);
+  const location = {
+    get href() { return current.href; },
+    get hash() { return current.hash; },
+    get pathname() { return current.pathname; },
+    get search() { return current.search; },
+  };
+  const replaced = [];
+  // Following a link to newUrl in the same tab; the page sees only its hashchange event.
+  const go = (newUrl) => { current = new URL(newUrl, current); };
+  const history = {
+    replaceState(state, title, newUrl) {
+      current = new URL(newUrl, current);
+      replaced.push(current.href);
+    },
+  };
+  return { location, history, replaced, go };
+}
+
+// A navigator.clipboard whose writeText keeps the text (texts lists them all), or rejects
+// like a browser that refuses (failing: true).
+export function fakeClipboard({ failing = false } = {}) {
+  const texts = [];
+  return {
+    texts,
+    writeText(text) {
+      if (failing) return Promise.reject(new Error('NotAllowedError'));
+      texts.push(text);
+      return Promise.resolve();
+    },
+  };
+}

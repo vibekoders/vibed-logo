@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { colors } from '../src/colors.js';
 import { commands } from '../src/commands.js';
 import { languages, strings, translate } from '../src/i18n.js';
-import { fakeDocument, fakeStorage } from './fake-dom.js';
+import { MAX_LINK_LENGTH, shareLink } from '../src/share.js';
+import { fakeAddress, fakeClipboard, fakeDocument, fakeStorage } from './fake-dom.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const html = read('index.html');
@@ -23,10 +24,21 @@ let instance = 0;
 // and again after every size change. page.moveToDisplay() plays a move to a screen with
 // another pixel ratio: every media query whose match changes fires its change listeners.
 // storage is the page's localStorage (share one between two pages to play a reload), or
-// 'blocked' for a browser where reading localStorage throws.
-async function openPage({ storage = fakeStorage() } = {}) {
+// 'blocked' for a browser where reading localStorage throws. url is the page's address
+// (page.address: location, history and the URLs replaceState put there; page.followLink(url)
+// plays following a link to url in the same tab) and clipboard the navigator.clipboard
+// (null for a browser without one).
+async function openPage({ storage = fakeStorage(), url, clipboard = fakeClipboard() } = {}) {
   const page = fakeDocument();
   page.storage = storage;
+  page.address = fakeAddress(url);
+  page.clipboard = clipboard;
+  const windowListeners = [];
+  page.followLink = (link) => {
+    page.address.go(link);
+    for (const [type, listener] of windowListeners) if (type === 'hashchange') listener({ type });
+  };
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const observers = [];
   const mediaQueries = [];
   const matches = (query) => query === `(resolution: ${globalThis.devicePixelRatio || 1}dppx)`;
@@ -44,6 +56,10 @@ async function openPage({ storage = fakeStorage() } = {}) {
     observe(target) { this.targets.push(target); }
   };
   globalThis.matchMedia = matchMedia;
+  globalThis.location = page.address.location;
+  globalThis.history = page.address.history;
+  globalThis.addEventListener = (type, listener) => windowListeners.push([type, listener]);
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard } });
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     get() {
@@ -58,6 +74,10 @@ async function openPage({ storage = fakeStorage() } = {}) {
     delete globalThis.ResizeObserver;
     delete globalThis.matchMedia;
     delete globalThis.localStorage;
+    delete globalThis.location;
+    delete globalThis.history;
+    delete globalThis.addEventListener;
+    Object.defineProperty(globalThis, 'navigator', navigator);
   }
   page.moveToDisplay = (ratio) => {
     globalThis.devicePixelRatio = ratio;
@@ -783,4 +803,162 @@ test('Open and Save are buttons in the header, styled, with a hidden file input 
   assert.match(html, /<a id="download" hidden><\/a>/);
   assert.match(css, /\.file-button \{[^}]*cursor: pointer;/);
   assert.match(css, /\.tools \{[^}]*flex-wrap: wrap;/, 'the header tools wrap on a narrow screen');
+});
+
+// --- Share a program as a link (#12) ---
+
+// Plays a click on Share and waits until the clipboard has answered.
+async function clickShare(page) {
+  page.document.querySelector('#share').click();
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test('Share copies a link that opens the program in a fresh tab, instead of the kept one', async () => {
+  const page = await openPage({ url: 'https://example.org/vibed-logo/' });
+  type(page, SQUARE);
+  await clickShare(page);
+  assert.equal(page.clipboard.texts.length, 1, 'one link copied');
+  const [link] = page.clipboard.texts;
+  assert.match(link, /^https:\/\/example\.org\/vibed-logo\/#code=[A-Za-z0-9_-]+$/);
+  assert.equal(page.status.textContent, 'A link a vágólapra került. Bárhová beillesztheted.');
+  assert.equal(page.status.hasAttribute('tabindex'), false, 'not an error of the program to click');
+  languageButton(page, 'en').click();
+  assert.equal(page.status.textContent, 'Link copied. Paste it anywhere you like.');
+  assert.deepEqual(page.address.replaced, [], 'the address of the sharing tab stays as it was');
+
+  const storage = fakeStorage({ [PROGRAM_KEY]: 'fd 10' });
+  const fresh = await openPage({ storage, url: link });
+  assert.equal(fresh.editor.value, SQUARE);
+  fresh.run.click();
+  assert.equal(fresh.status.textContent, 'Kész!');
+  assert.ok(strokes(fresh.canvas).length > 0, 'the square is drawn');
+});
+
+test('Share copies no link for an empty or blank program: the status line says why', async () => {
+  for (const blank of ['', '  \n\t\n ']) {
+    const page = await openPage({ url: 'https://example.org/vibed-logo/' });
+    type(page, blank);
+    await clickShare(page);
+    assert.deepEqual(page.clipboard.texts, [], JSON.stringify(blank));
+    assert.deepEqual(page.address.replaced, []);
+    assert.equal(page.status.textContent, 'Nincs mit megosztani: a program üres. Írj be valamit, és próbáld újra.');
+    languageButton(page, 'en').click();
+    assert.equal(page.status.textContent, 'There is nothing to share: the program is empty. Type something and try again.');
+  }
+});
+
+test('a program opened from a link is not kept until the child edits it; then the link leaves the address bar', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const storage = fakeStorage({ [PROGRAM_KEY]: 'fd 10' });
+  const link = shareLink('https://example.org/vibed-logo/', SQUARE);
+  const page = await openPage({ storage, url: link });
+  page.run.click();
+  page.document.dispatch('visibilitychange');
+  languageButton(page, 'en').click();
+  t.mock.timers.tick(1000);
+  assert.equal(storage.getItem(PROGRAM_KEY), 'fd 10', 'running, switching language or leaving keeps the old program');
+  assert.deepEqual(page.address.replaced, []);
+  assert.equal((await openPage({ storage, url: link })).editor.value, SQUARE, 'a reload opens the link again');
+
+  type(page, `${SQUARE}négyzet\n`);
+  assert.deepEqual(page.address.replaced, ['https://example.org/vibed-logo/'], 'the first edit drops the link');
+  t.mock.timers.tick(1000);
+  assert.equal(storage.getItem(PROGRAM_KEY), `${SQUARE}négyzet\n`, 'and the edited program is kept');
+  type(page, 'fd 20');
+  assert.equal(page.address.replaced.length, 1, 'only once');
+  page.document.dispatch('visibilitychange');
+  const reloaded = await openPage({ storage, url: page.address.location.href });
+  assert.equal(reloaded.editor.value, 'fd 20', 'so a reload shows the edited program, not the link\'s');
+});
+
+test('a file opened on a page from a link drops the link, so a reload shows the file', async () => {
+  const storage = fakeStorage({ [PROGRAM_KEY]: 'fd 10' });
+  const page = await openPage({ storage, url: shareLink('https://example.org/vibed-logo/', SQUARE) });
+  await openFile(page, new File(['fd 20\n'], 'vonal.logo'));
+  assert.equal(page.editor.value, 'fd 20\n');
+  assert.equal(page.address.location.href, 'https://example.org/vibed-logo/', 'no #code= left');
+  const reloaded = await openPage({ storage, url: page.address.location.href });
+  assert.equal(reloaded.editor.value, 'fd 20\n', 'the opened file, not the link\'s program');
+});
+
+test('a malformed link is ignored: the kept program opens', async () => {
+  const storage = fakeStorage({ [PROGRAM_KEY]: 'fd 10' });
+  for (const hash of ['#code=@@@', '#code=Z', `#code=${Buffer.from([0xf5]).toString('base64url')}`, '#code=', '#top']) {
+    const page = await openPage({ storage, url: `https://example.org/vibed-logo/${hash}` });
+    assert.equal(page.editor.value, 'fd 10', hash);
+    page.run.click();
+    assert.equal(page.status.textContent, 'Kész!');
+  }
+});
+
+test('a link longer than 8,000 characters is not copied: the status line suggests a file', async () => {
+  const url = 'https://example.org/vibed-logo/';
+  // The longest program whose link fits, and one more space.
+  let fits = '';
+  while (shareLink(url, `${fits}fd 10\n`).length <= MAX_LINK_LENGTH) fits += 'fd 10\n';
+  while (shareLink(url, `${fits} `).length <= MAX_LINK_LENGTH) fits += ' ';
+  assert.equal(MAX_LINK_LENGTH, 8000);
+
+  const page = await openPage({ url });
+  type(page, fits);
+  await clickShare(page);
+  assert.equal(page.clipboard.texts.length, 1);
+  assert.ok(page.clipboard.texts[0].length <= 8000, 'a link of up to 8,000 characters is copied');
+
+  type(page, `${fits} `);
+  await clickShare(page);
+  assert.equal(page.clipboard.texts.length, 1, 'a longer one is not');
+  assert.equal(page.status.textContent, 'Ez a program túl hosszú egy linkhez. Mentsd el fájlba a Mentés gombbal, és azt oszd meg.');
+  languageButton(page, 'en').click();
+  assert.equal(page.status.textContent, 'This program is too long for a link. Save it to a file with Save and share that.');
+  assert.deepEqual(page.address.replaced, []);
+  page.run.click();
+  assert.equal(page.status.textContent, 'Done!', 'the next run replaces the message');
+});
+
+test('when the clipboard refuses, the link is put in the address bar to copy from there', async () => {
+  const page = await openPage({ url: 'https://example.org/vibed-logo/?x=1', clipboard: fakeClipboard({ failing: true }) });
+  type(page, SQUARE);
+  await clickShare(page);
+  const link = shareLink('https://example.org/vibed-logo/?x=1', SQUARE);
+  assert.deepEqual(page.address.replaced, [link]);
+  assert.equal(page.status.textContent, 'Nem tudtam a vágólapra tenni a linket. Másold ki a címsorból.');
+  assert.equal((await openPage({ url: link })).editor.value, SQUARE, 'that link opens the program');
+
+  type(page, 'fd 10');
+  assert.equal(page.address.location.href, 'https://example.org/vibed-logo/?x=1', 'an edit drops the link again');
+
+  const without = await openPage({ clipboard: null });
+  type(without, SQUARE);
+  await clickShare(without);
+  assert.equal(without.status.textContent, 'Nem tudtam a vágólapra tenni a linket. Másold ki a címsorból.', 'no clipboard at all');
+});
+
+test('a link followed in a tab that already shows the page opens its program too, after keeping what was typed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = await openPage();
+  type(page, 'fd 10');
+  page.run.click();
+  type(page, 'fd 20');
+  page.followLink(shareLink('https://example.org/vibed-logo/', SQUARE));
+  assert.equal(page.editor.value, SQUARE);
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 20', 'what was typed is kept, the link\'s program not yet');
+  t.mock.timers.tick(1000);
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 20');
+
+  page.followLink('https://example.org/vibed-logo/#code=@@@');
+  assert.equal(page.editor.value, SQUARE, 'a malformed link changes nothing');
+  type(page, 'fd 30');
+  assert.equal(page.address.replaced.at(-1), 'https://example.org/vibed-logo/');
+});
+
+test('Share is a button next to Open and Save, styled like them', () => {
+  const page = fakeDocument();
+  const button = page.document.querySelector('header').querySelector('#share');
+  assert.equal(button?.tagName, 'BUTTON');
+  assert.equal(button.parentNode, page.document.querySelector('#save').parentNode);
+  assert.equal(button.getAttribute('type'), 'button');
+  assert.equal(button.getAttribute('class'), 'file-button');
+  assert.equal(button.getAttribute('data-i18n'), 'share');
+  assert.equal(button.getAttribute('data-i18n-title'), 'shareHint');
 });

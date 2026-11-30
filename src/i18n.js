@@ -30,6 +30,12 @@ export const strings = {
     saveHint: 'A program letöltése .logo fájlként',
     defaultFileName: 'programom',
     openFailed: ({ name }) => `Ezt a fájlt nem tudom megnyitni: ${name}. Válassz egy .logo vagy .txt fájlt.`,
+    share: 'Megosztás',
+    shareHint: 'Link másolása, amely ezt a programot nyitja meg',
+    shareCopied: 'A link a vágólapra került. Bárhová beillesztheted.',
+    shareNotCopied: 'Nem tudtam a vágólapra tenni a linket. Másold ki a címsorból.',
+    shareEmpty: 'Nincs mit megosztani: a program üres. Írj be valamit, és próbáld újra.',
+    shareTooLong: 'Ez a program túl hosszú egy linkhez. Mentsd el fájlba a Mentés gombbal, és azt oszd meg.',
   },
   en: {
     title: 'vibed-logo – Logo for children',
@@ -52,6 +58,12 @@ export const strings = {
     saveHint: 'Download the program as a .logo file',
     defaultFileName: 'my-program',
     openFailed: ({ name }) => `I can't open ${name}. Choose a .logo or .txt file.`,
+    share: 'Share',
+    shareHint: 'Copy a link that opens this program',
+    shareCopied: 'Link copied. Paste it anywhere you like.',
+    shareNotCopied: "I couldn't copy the link. Copy it from the address bar.",
+    shareEmpty: 'There is nothing to share: the program is empty. Type something and try again.',
+    shareTooLong: 'This program is too long for a link. Save it to a file with Save and share that.',
   },
 };
 

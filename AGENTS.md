@@ -68,7 +68,12 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   welcome program when nothing is kept, and `saveProgram(storage, text)`; both take the storage
   and never throw) and in files (`programFile(text, name)` → `<name>.logo`, `readProgramFile`,
   `isProgramFileName`, `programName`); it uses only `Blob`/`File`, which Node has too.
+- `src/share.js`: the program in a link, `<page>#code=<UTF-8 as base64url, no padding>`
+  (`shareLink(pageUrl, text)`, `programFromHash(hash)`, which gives null for a missing,
+  malformed or blank program and never throws; `MAX_LINK_LENGTH` is 8,000).
 - `src/render.js` (canvas) and `src/app.js` (UI wiring) are the only browser-only modules.
+  `app.js` reads `document`, `localStorage`, `location`, `history` and `navigator.clipboard`
+  once, at load, so the tests can hand it fakes.
 
 ## Rules
 
@@ -100,7 +105,8 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   Reading or writing storage may throw; the page must keep working without it.
 - `render.js` and `app.js` are tested in Node with the fake DOM and recording canvas context
   in `test/fake-dom.js` (`test/render.test.js`, `test/app.test.js`); the fake DOM is built
-  from the real `index.html`, and `fakeStorage()` stands in for `localStorage`; repository files are
+  from the real `index.html`, `fakeStorage()` stands in for `localStorage`, `fakeAddress(url)`
+  for `location` and `history`, and `fakeClipboard()` for `navigator.clipboard`; repository files are
   checked as plain text in `test/repo.test.js`. No browser or test dependencies.
 
 ## Language reference
