@@ -34,3 +34,15 @@ otherwise; the owner reviews them.
 - Decided: AGENTS.md and the README suggest `grep -n -i -A15 '^@cindex repeat[[:space:]]*$'` instead of the issue's `'^@item repeat'`. Why: the manual has no `@item <primitive>` lines, so that pattern finds nothing; most primitives and many abbreviations (e.g. `fd`) have their own `@cindex` line; for those that do not (e.g. `TS`, `WORD?`, which only appear in the usage lines), the docs fall back to the full primitive name or `grep -n -i -w 'ts'`.
 - Decided: provenance was verified by the orchestrator through the GitHub API (Codex's sandbox has no network): both vendored files are byte-identical to upstream commit 9759803, and the repo licence is GPL-3.0. Why: the review could not check it offline.
 - Open review findings (shipped anyway after round 3): none left open. The round-3 finding (not every abbreviation has an `@cindex` entry) was fixed after round 3 without a fourth Codex round.
+
+## #3 Movement: back, right, left, home, clearscreen, hide and show the turtle
+
+- Decided: `run()`'s turtle snapshot gains `visible` (`{ x, y, heading, visible }`), and the existing exact-snapshot tests in `test/interpreter.test.js` were extended with `visible: true` (no assertion loosened). Why: the issue asks for `turtle.visible`; #1 foresaw later issues adding fields.
+- Decided: `render.js` skips the turtle arrow when `turtle.visible === false` (a missing field still draws it). Why: the issue says the renderer already respects `visible`, but it did not; the lines are still drawn.
+- Decided: headings that are exact multiples of 90 use exact sine/cosine (0, ±1), so the hand-drawn square closes at exactly (0, 0) and segments have whole-number ends; other headings use `Math.sin`/`Math.cos`. Why: children (and later `print`/`pos`) should not see `1.2e-14` after a square.
+- Decided: `home` always draws a segment to the origin, even a zero-length one when already there. Why: UCBLogo's `HOME` is `SETPOS [0 0] SETHEADING 0`, and `fd 0` already draws a zero-length segment; the pen commands (#5) will make it conditional.
+- Decided: `clearscreen` does not change whether the turtle is hidden. Why: UCBLogo's `CLEARSCREEN` is `HOME` plus `CLEAN`, neither of which touches visibility.
+- Decided: the new Hungarian input names are `távolság` (back) and `szög` (right, left). Why: they match `forward`'s `távolság` and are the everyday word for angle.
+- Decided: a turn is reduced modulo 360 before it is added to the heading, and the result is kept in [0, 360) without losing representable small headings (or ones just below 360) to float rounding. Why: Codex found float-rounding edge cases in two review rounds.
+- Decided: not chasing further sub-1e-13° floating-point rounding cases in heading arithmetic after round 3. Why: each Codex round found a new one; they are invisible on the canvas and cost complexity in `turtle.js`.
+- Open review findings (shipped anyway after round 3): [major] `rt .00000000000001 lt 359.99999999999994` gives a heading of about 5.684e-14° instead of 6.684e-14°, because the negative sum rounds before wrapping (src/turtle.js:33).

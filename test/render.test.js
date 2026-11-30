@@ -59,3 +59,13 @@ test('the turtle is a filled arrow at its position, pointing along its heading',
   assert.equal(named(turtle, 'fill').length, 1);
   assert.equal(turtle.at(-1)[0], 'restore');
 });
+
+test('a hidden turtle is not drawn, but its lines are', () => {
+  const hidden = draw(run('ht fd 100')).ctx.calls;
+  assert.equal(named(hidden, 'save').length, 0, 'no turtle arrow');
+  assert.equal(named(hidden, 'fill').length, 0);
+  assert.deepEqual(named(hidden, 'lineTo'), [['lineTo', 0, 100]]);
+  assert.equal(named(hidden, 'stroke').length, 1, 'the segment is stroked');
+  const shown = draw(run('fd 100 ht st')).ctx.calls;
+  assert.equal(named(shown, 'fill').length, 1, 'st shows the turtle again');
+});

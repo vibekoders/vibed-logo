@@ -1,4 +1,5 @@
-// Draws the result of run() on a <canvas>: the segments, then the turtle as a small arrow.
+// Draws the result of run() on a <canvas>: the segments, then the turtle as a small arrow
+// unless it is hidden.
 // Logo coordinates (origin in the centre, y up) map to CSS pixels, sharp on high-DPI screens.
 
 const INK = '#2b2d42';
@@ -29,7 +30,7 @@ export function render(canvas, { turtle, segments }) {
     ctx.stroke();
   }
 
-  drawTurtle(ctx, turtle);
+  if (turtle.visible !== false) drawTurtle(ctx, turtle);
 }
 
 function drawTurtle(ctx, { x, y, heading }) {

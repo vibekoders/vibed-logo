@@ -22,7 +22,7 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   points and CR, LF and CRLF all end a line.
 - `src/parser.js`: `parse(tokens)` → instruction nodes (`call`, `number`, `word`, `list`),
   using the command table for input counts. Syntax errors are thrown here, so nothing runs.
-- `src/interpreter.js`: `run(source)` → `{ turtle: { x, y, heading }, segments, error }`.
+- `src/interpreter.js`: `run(source)` → `{ turtle: { x, y, heading, visible }, segments, error }`.
   Input types are checked at run time.
 - `src/turtle.js`: turtle state and the segments `{ x1, y1, x2, y2 }` it draws.
 - `src/commands.js`: the command table, `foldName()` and `findCommand()`.

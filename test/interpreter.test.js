@@ -7,21 +7,21 @@ test('an empty program draws nothing and leaves the turtle at home', () => {
   const { turtle, segments, error } = run('');
   assert.equal(error, null);
   assert.deepEqual(segments, []);
-  assert.deepEqual(turtle, { x: 0, y: 0, heading: 0 });
+  assert.deepEqual(turtle, { x: 0, y: 0, heading: 0, visible: true });
 });
 
 test('fd 100 draws one segment from (0, 0) to (0, 100)', () => {
   const { turtle, segments, error } = run('fd 100');
   assert.equal(error, null);
   assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: 0, y2: 100 }]);
-  assert.deepEqual(turtle, { x: 0, y: 100, heading: 0 });
+  assert.deepEqual(turtle, { x: 0, y: 100, heading: 0, visible: true });
 });
 
 test('names are matched case- and accent-insensitively in both languages', () => {
   const { segments, turtle, error } = run('FD 50 előre 30 e 20 elöre 1 elore 1');
   assert.equal(error, null);
   assert.equal(segments.length, 5);
-  assert.deepEqual(turtle, { x: 0, y: 102, heading: 0 });
+  assert.deepEqual(turtle, { x: 0, y: 102, heading: 0, visible: true });
 });
 
 function assertError(error, code, params, line, col) {
@@ -36,7 +36,7 @@ test('an unknown command is a syntax error: nothing is drawn', () => {
   const { segments, turtle, error } = run('fd 10\nfoo 5');
   assertError(error, 'unknownCommand', { name: 'foo' }, 2, 1);
   assert.deepEqual(segments, []);
-  assert.deepEqual(turtle, { x: 0, y: 0, heading: 0 });
+  assert.deepEqual(turtle, { x: 0, y: 0, heading: 0, visible: true });
 });
 
 test('a command without its input: notEnoughInputs', () => {
@@ -67,14 +67,14 @@ test('an input of the wrong type is a runtime error: what was drawn before stays
   const { segments, turtle, error } = run('fd 10\nfd [10]');
   assertError(error, 'wrongInputType', { name: 'fd', value: '[10]' }, 2, 4);
   assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: 0, y2: 10 }]);
-  assert.deepEqual(turtle, { x: 0, y: 10, heading: 0 });
+  assert.deepEqual(turtle, { x: 0, y: 10, heading: 0, visible: true });
 });
 
 test('fd with a negative number moves the turtle backward without turning it', () => {
   const { segments, turtle, error } = run('fd -10');
   assert.equal(error, null);
   assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: 0, y2: -10 }]);
-  assert.deepEqual(turtle, { x: 0, y: -10, heading: 0 });
+  assert.deepEqual(turtle, { x: 0, y: -10, heading: 0, visible: true });
 });
 
 test('lists nested too deeply are a syntax error, not a crash', () => {
