@@ -20,6 +20,8 @@
         <input id="open-file" type="file" accept=".logo,.txt" hidden>
         <a id="download" hidden></a>
       </div>
+      <button id="back-to-program" class="file-button" type="button" data-i18n="backToProgram" data-i18n-title="backToProgramHint" hidden></button>
+      <button id="reference-button" class="file-button" type="button" data-i18n="reference" data-i18n-title="referenceHint" aria-controls="reference" aria-expanded="false"></button>
       <div class="lang-switch" role="group" data-i18n-aria-label="languageSwitch">
         <button type="button" data-lang="hu" aria-pressed="false"></button>
         <button type="button" data-lang="en" aria-pressed="false"></button>
@@ -29,8 +31,17 @@
   </header>
   <main class="workspace">
     <section class="pane editor-pane">
-      <label for="editor" class="pane-label" data-i18n="editorLabel"></label>
-      <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="editor-area">
+        <label for="editor" class="pane-label" data-i18n="editorLabel"></label>
+        <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <section id="reference" class="reference" aria-labelledby="reference-title" hidden>
+          <div class="reference-bar">
+            <h2 id="reference-title" class="reference-title" data-i18n="reference"></h2>
+            <button id="reference-close" class="file-button" type="button" data-i18n="referenceClose"></button>
+          </div>
+          <div id="reference-list" class="reference-list"></div>
+        </section>
+      </div>
       <div class="pane-label output-label" id="output-label" data-i18n="outputLabel"></div>
       <pre id="output" class="output" aria-labelledby="output-label" aria-live="polite"></pre>
     </section>

@@ -1,11 +1,13 @@
 // UI wiring: the editor (kept in localStorage as the child types, or opened from a link), Open,
 // Save and Share, PNG and SVG (the drawing as a picture), the Run button (and Ctrl+Enter anywhere on the page), the status line
-// (clicking an error selects its line), the output panel, the canvas and the HU / EN switch.
+// (clicking an error selects its line), the output panel, the canvas, the HU / EN switch and
+// the command reference (Commands), whose Try it runs an example.
 // Every UI string comes from i18n.js: index.html marks where each goes (data-i18n,
 // data-i18n-<attribute>).
 
 import { defaultLanguage, formatMessage, languages, strings, translate } from './i18n.js';
 import { run } from './interpreter.js';
+import { referenceSections } from './reference.js';
 import { render } from './render.js';
 import { MAX_LINK_LENGTH, programFromHash, shareLink } from './share.js';
 import { isProgramFileName, loadProgram, programFile, programName, readProgramFile, saveProgram } from './storage.js';
@@ -23,8 +25,15 @@ const downloadLink = document.querySelector('#download');
 const shareButton = document.querySelector('#share');
 const pngButton = document.querySelector('#png');
 const svgButton = document.querySelector('#svg');
+const referenceButton = document.querySelector('#reference-button');
+const referencePanel = document.querySelector('#reference');
+const referenceList = document.querySelector('#reference-list');
+const referenceClose = document.querySelector('#reference-close');
+const backButton = document.querySelector('#back-to-program');
 // The PNG is drawn here, off the page.
 const picture = document.createElement('canvas');
+// Makes the elements of the command reference, built later.
+const createElement = document.createElement.bind(document);
 const root = document.documentElement;
 const languageButtons = document.querySelectorAll('[data-lang]');
 // The elements whose text, or one of whose attributes, is a UI string; the markup is static.
@@ -85,6 +94,7 @@ function followLink() {
   editor.value = text;
   fileName = null;
   linkInAddress = true;
+  forgetDraft();
 }
 
 function leaveLink() {
@@ -98,6 +108,7 @@ const SAVE_DELAY = 500;
 let saveTimer = null;
 
 function saveSoon() {
+  forgetDraft();
   leaveLink();
   openSequence++;
   clearTimeout(saveTimer);
@@ -137,6 +148,7 @@ async function openChosenFile() {
   } else {
     notice = null;
     leaveLink();
+    forgetDraft();
     editor.value = text;
     fileName = programName(file.name);
     saveNow();
@@ -260,7 +272,106 @@ function selectLine(line) {
 }
 
 function selectErrorLine() {
-  if (!notice && ran && result.error) selectLine(result.error.line);
+  if (notice || !ran || !result.error) return;
+  // The reference covers the editor: close it so the selected line shows.
+  if (referenceOpen) setReferenceOpen(false);
+  selectLine(result.error.line);
+}
+
+// The command reference (reference.js) lies over the editor (which is inert meanwhile, out of
+// the tab order), above the output and next to the drawing. Its list is built when it opens
+// and again on a language switch while it is open, and emptied when it closes. Try it puts an
+// example into the editor and runs it; like a program opened from a link, the example is not
+// kept until the child edits it, so what the child typed is kept. The program from before the
+// first Try it (the draft) is kept in memory too, with its address, for Back to my program,
+// until the editor gets something else: an edit, a file or a link.
+let referenceOpen = false;
+let draft = null;
+
+function setReferenceOpen(open) {
+  referenceOpen = open;
+  referencePanel.toggleAttribute('hidden', !open);
+  editor.toggleAttribute('inert', open);
+  referenceButton.setAttribute('aria-expanded', String(open));
+  showReference();
+}
+
+function toggleReference() {
+  setReferenceOpen(!referenceOpen);
+  (referenceOpen ? referenceClose : referenceButton).focus();
+}
+
+function closeReference() {
+  setReferenceOpen(false);
+  referenceButton.focus();
+}
+
+// An element with attributes and children (elements, text; null is skipped).
+function element(tag, attributes, ...children) {
+  const node = createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.append(...children.filter((child) => child !== null));
+  return node;
+}
+
+function showReference() {
+  if (!referenceOpen) {
+    referenceList.replaceChildren();
+    return;
+  }
+  const other = languages.find((l) => l !== lang);
+  const groupTitle = (group) => translate(lang, `group${group[0].toUpperCase()}${group.slice(1)}`);
+  const entry = ({ id, names, otherNames, inputs, doc, example }) => {
+    const tryButton = element('button', { type: 'button', class: 'file-button', title: translate(lang, 'tryItHint') },
+      translate(lang, 'tryIt'));
+    tryButton.addEventListener('click', () => tryExample(example));
+    return element('article', { class: 'reference-entry', 'data-entry': id },
+      element('h4', { class: 'reference-names' }, names.join(', ')),
+      otherNames.length === 0 ? null : element('p', { class: 'reference-other' },
+        `${translate(lang, 'referenceOtherNames')} `, element('span', { class: 'code', lang: other }, otherNames.join(', '))),
+      inputs.length === 0 ? null : element('p', { class: 'reference-inputs' },
+        `${translate(lang, 'referenceInputs', { count: inputs.length })} `, element('em', {}, inputs.join(', '))),
+      element('p', { class: 'reference-doc' }, doc),
+      element('div', { class: 'reference-example' }, element('code', {}, example), tryButton));
+  };
+  referenceList.replaceChildren(...referenceSections(lang).map(({ group, entries }) => element(
+    'section', { class: 'reference-group', 'data-group': group },
+    element('h3', {}, groupTitle(group)),
+    ...entries.map(entry),
+  )));
+}
+
+function tryExample(example) {
+  saveTyped();
+  openSequence++;
+  if (draft === null) draft = { text: editor.value, fileName, address: location.href, linkInAddress };
+  backButton.removeAttribute('hidden');
+  editor.value = example;
+  fileName = null;
+  execute();
+}
+
+function forgetDraft() {
+  draft = null;
+  backButton.setAttribute('hidden', '');
+}
+
+// Puts the draft back in the editor (it is still the kept program, if storage works), with
+// the address it had (Share may have put an example's link there, which a reload would open),
+// a neutral status line (a Share notice would be about the example's link, the result about
+// the example's run) and closes the reference so it shows.
+function backToProgram() {
+  if (draft === null) return;
+  editor.value = draft.text;
+  fileName = draft.fileName;
+  if (location.href !== draft.address) setAddress(draft.address);
+  linkInAddress = draft.linkInAddress;
+  notice = null;
+  ran = false;
+  showStatus();
+  forgetDraft();
+  if (referenceOpen) setReferenceOpen(false);
+  editor.focus();
 }
 
 // Puts every string of the UI language on the page. Each language button names its own
@@ -282,6 +393,7 @@ function showLanguage() {
     button.setAttribute('lang', own);
     button.setAttribute('aria-pressed', String(own === lang));
   }
+  showReference();
   showStatus();
 }
 
@@ -316,6 +428,9 @@ saveButton.addEventListener('click', saveFile);
 shareButton.addEventListener('click', share);
 pngButton.addEventListener('click', downloadPNG);
 svgButton.addEventListener('click', downloadSVG);
+referenceButton.addEventListener('click', toggleReference);
+referenceClose.addEventListener('click', closeReference);
+backButton.addEventListener('click', backToProgram);
 globalThis.addEventListener('hashchange', followLink);
 editor.addEventListener('input', saveSoon);
 // A reload or a closed tab hides the page first: keep what was typed since the last save.

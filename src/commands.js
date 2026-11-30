@@ -3,7 +3,8 @@
 //
 // Each entry:
 //   id       stable internal name
-//   names    { en: [...], hu: [...] }, the long name first; matched case- and accent-insensitively
+//   group    where the command reference lists it, one of groups below
+//   names{ en: [...], hu: [...] }, the long name first; matched case- and accent-insensitively
 //   inputs   [{ type, name: { en, hu } }], type is 'number', 'word' (a quoted word such as
 //            "red, or a number), 'list' (an instruction list), 'boolean' (the word true or
 //            false, in any case, as = < > report them) or 'any' (any value)
@@ -25,9 +26,14 @@ import { foldName } from './names.js';
 // The largest input of random: seededRandom gives multiples of 2^-32, Math.random finer ones.
 const MAX_RANDOM = 2 ** 32;
 
+// The groups of the command reference, in the order it shows them; each has a title in i18n.js,
+// under group<Name> (groupMovement, ...).
+export const groups = ['movement', 'pen', 'control', 'variables', 'procedures', 'other'];
+
 export const commands = [
   {
     id: 'forward',
+    group: 'movement',
     names: { en: ['forward', 'fd'], hu: ['előre', 'e'] },
     inputs: [{ type: 'number', name: { en: 'distance', hu: 'távolság' } }],
     outputs: false,
@@ -40,6 +46,7 @@ export const commands = [
   },
   {
     id: 'back',
+    group: 'movement',
     names: { en: ['back', 'bk'], hu: ['hátra', 'h'] },
     inputs: [{ type: 'number', name: { en: 'distance', hu: 'távolság' } }],
     outputs: false,
@@ -52,6 +59,7 @@ export const commands = [
   },
   {
     id: 'right',
+    group: 'movement',
     names: { en: ['right', 'rt'], hu: ['jobbra', 'j'] },
     inputs: [{ type: 'number', name: { en: 'angle', hu: 'szög' } }],
     outputs: false,
@@ -64,6 +72,7 @@ export const commands = [
   },
   {
     id: 'left',
+    group: 'movement',
     names: { en: ['left', 'lt'], hu: ['balra', 'b'] },
     inputs: [{ type: 'number', name: { en: 'angle', hu: 'szög' } }],
     outputs: false,
@@ -76,6 +85,7 @@ export const commands = [
   },
   {
     id: 'home',
+    group: 'movement',
     names: { en: ['home'], hu: ['haza'] },
     inputs: [],
     outputs: false,
@@ -88,6 +98,7 @@ export const commands = [
   },
   {
     id: 'clearscreen',
+    group: 'movement',
     names: { en: ['clearscreen', 'cs'], hu: ['törölképernyő', 'tk'] },
     inputs: [],
     outputs: false,
@@ -100,6 +111,7 @@ export const commands = [
   },
   {
     id: 'hideturtle',
+    group: 'movement',
     names: { en: ['hideturtle', 'ht'], hu: ['elrejt'] },
     inputs: [],
     outputs: false,
@@ -112,6 +124,7 @@ export const commands = [
   },
   {
     id: 'showturtle',
+    group: 'movement',
     names: { en: ['showturtle', 'st'], hu: ['megmutat'] },
     inputs: [],
     outputs: false,
@@ -124,6 +137,7 @@ export const commands = [
   },
   {
     id: 'penup',
+    group: 'pen',
     names: { en: ['penup', 'pu'], hu: ['tollatfel', 'tf'] },
     inputs: [],
     outputs: false,
@@ -136,6 +150,7 @@ export const commands = [
   },
   {
     id: 'pendown',
+    group: 'pen',
     names: { en: ['pendown', 'pd'], hu: ['tollatle', 'tl'] },
     inputs: [],
     outputs: false,
@@ -148,6 +163,7 @@ export const commands = [
   },
   {
     id: 'setpencolor',
+    group: 'pen',
     names: { en: ['setpencolor', 'setpc'], hu: ['tollszín', 'tsz'] },
     inputs: [{ type: 'word', name: { en: 'color', hu: 'szín' } }],
     outputs: false,
@@ -164,6 +180,7 @@ export const commands = [
   },
   {
     id: 'setpensize',
+    group: 'pen',
     names: { en: ['setpensize'], hu: ['tollvastagság', 'tv'] },
     inputs: [{ type: 'number', name: { en: 'size', hu: 'vastagság' } }],
     outputs: false,
@@ -179,6 +196,7 @@ export const commands = [
   },
   {
     id: 'repeat',
+    group: 'control',
     names: { en: ['repeat'], hu: ['ismételd', 'ism'] },
     inputs: [
       { type: 'number', name: { en: 'count', hu: 'szám' } },
@@ -206,6 +224,7 @@ export const commands = [
   },
   {
     id: 'repcount',
+    group: 'control',
     names: { en: ['repcount'], hu: ['ismszám'] },
     inputs: [],
     outputs: 'number',
@@ -221,6 +240,7 @@ export const commands = [
   },
   {
     id: 'if',
+    group: 'control',
     names: { en: ['if'], hu: ['ha'] },
     inputs: [
       { type: 'boolean', name: { en: 'condition', hu: 'feltétel' } },
@@ -238,6 +258,7 @@ export const commands = [
   },
   {
     id: 'ifelse',
+    group: 'control',
     names: { en: ['ifelse'], hu: ['hakülönben'] },
     inputs: [
       { type: 'boolean', name: { en: 'condition', hu: 'feltétel' } },
@@ -257,6 +278,7 @@ export const commands = [
   },
   {
     id: 'random',
+    group: 'other',
     names: { en: ['random'], hu: ['véletlen'] },
     inputs: [{ type: 'number', name: { en: 'count', hu: 'szám' } }],
     outputs: 'number',
@@ -279,6 +301,7 @@ export const commands = [
   },
   {
     id: 'make',
+    group: 'variables',
     names: { en: ['make'], hu: ['legyen'] },
     inputs: [
       { type: 'word', name: { en: 'name', hu: 'név' } },
@@ -301,6 +324,7 @@ export const commands = [
   },
   {
     id: 'print',
+    group: 'other',
     names: { en: ['print', 'pr'], hu: ['kiír', 'ki'] },
     inputs: [{ type: 'any', name: { en: 'value', hu: 'érték' } }],
     outputs: false,
@@ -314,6 +338,7 @@ export const commands = [
   },
   {
     id: 'stop',
+    group: 'procedures',
     names: { en: ['stop'], hu: ['állj'] },
     inputs: [],
     outputs: false,
@@ -330,6 +355,7 @@ export const commands = [
   {
     // A keyword, not a primitive: the parser reads to name :input ... end itself, so it has no run.
     id: 'to',
+    group: 'procedures',
     names: { en: ['to'], hu: ['tanuld'] },
     inputs: [],
     outputs: false,
@@ -345,6 +371,7 @@ export const commands = [
   {
     // A keyword, not a primitive: it ends the procedure that to started.
     id: 'end',
+    group: 'procedures',
     names: { en: ['end'], hu: ['vége'] },
     inputs: [],
     outputs: false,
@@ -356,6 +383,92 @@ export const commands = [
       en: 'to line forward 100 end line',
       hu: 'tanuld vonal előre 100 vége vonal',
     },
+  },
+];
+
+// The syntax forms that are not commands, for the command reference: entries in the same
+// format, without run. Their names show the form; findCommand() never finds them.
+export const syntax = [
+  {
+    id: 'variable',
+    group: 'variables',
+    names: { en: [':name'], hu: [':név'] },
+    inputs: [],
+    outputs: 'any',
+    doc: {
+      en: 'The value of a variable: after make "side 100, :side is 100.',
+      hu: 'Egy változó értéke: legyen "oldal 100 után :oldal értéke 100.',
+    },
+    example: { en: 'make "side 80 forward :side', hu: 'legyen "oldal 80 előre :oldal' },
+  },
+  {
+    id: 'word',
+    group: 'variables',
+    names: { en: ['"word'], hu: ['"szó'] },
+    inputs: [],
+    outputs: 'word',
+    doc: {
+      en: 'A quote mark before a word makes it text, not a command: print "hello writes hello. Names and colours are such words too: make "side 100, setpencolor "red.',
+      hu: 'Az idézőjel után írt szó szöveg, nem parancs: kiír "szia kiírja, hogy szia. A nevek és a színek is ilyen szavak: legyen "oldal 100, tollszín "piros.',
+    },
+    example: { en: 'setpencolor "blue forward 100', hu: 'tollszín "kék előre 100' },
+  },
+  {
+    id: 'list',
+    group: 'control',
+    names: { en: ['[ instructions ]'], hu: ['[ utasítások ]'] },
+    inputs: [],
+    outputs: 'list',
+    doc: {
+      en: 'Square brackets hold instructions for repeat, if and ifelse to run.',
+      hu: 'A szögletes zárójelbe írt utasításokat hajtja végre az ismételd, a ha és a hakülönben.',
+    },
+    example: { en: 'repeat 3 [forward 100 right 120]', hu: 'ismételd 3 [előre 100 jobbra 120]' },
+  },
+  {
+    id: 'arithmetic',
+    group: 'other',
+    names: { en: ['+', '-', '*', '/'], hu: ['+', '-', '*', '/'] },
+    inputs: [
+      { type: 'number', name: { en: 'number', hu: 'szám' } },
+      { type: 'number', name: { en: 'number', hu: 'szám' } },
+    ],
+    outputs: 'number',
+    doc: {
+      en: 'Adds, subtracts, multiplies and divides, between two numbers: 2 + 3. * and / go before + and -. A - with a space before it and none after gives the opposite of what follows it, reversing its sign: make "side 50 forward -:side goes back 50, and make "side -50 forward -:side goes forward 50.',
+      hu: 'Összead, kivon, szoroz és oszt, két szám között: 2 + 3. A * és a / előbb jön, mint a + és a -. Az a -, amely előtt szóköz van, utána nincs, az utána jövő szám ellentettjét adja, megfordítja az előjelét: legyen "oldal 50 előre -:oldal 50 lépést megy hátra, legyen "oldal -50 előre -:oldal pedig 50 lépést előre.',
+    },
+    example: { en: 'forward 20 * 3 + 40', hu: 'előre 20 * 3 + 40' },
+  },
+  {
+    id: 'comparison',
+    group: 'control',
+    names: { en: ['=', '<', '>'], hu: ['=', '<', '>'] },
+    inputs: [
+      { type: 'any', name: { en: 'value', hu: 'érték' } },
+      { type: 'any', name: { en: 'value', hu: 'érték' } },
+    ],
+    outputs: 'boolean',
+    doc: {
+      en: 'Compares two values and outputs true or false, the condition that if and ifelse need. = compares any two values, numbers, words or lists: "red = "red is true, and so is [red] = [red]. < and > compare two numbers only: 1 < 2 is true.',
+      hu: 'Összehasonlít két értéket, és true (igaz) vagy false (hamis) a válasza. Ilyen feltétel kell a ha és a hakülönben parancsnak. Az = bármit összehasonlít, számot, szót vagy listát: "piros = "piros igaz, és [piros] = [piros] is. A < és a > két számot hasonlít össze, mást nem: 1 < 2 igaz.',
+    },
+    example: {
+      en: 'ifelse 3 > 2 [forward 100] [back 100]',
+      hu: 'hakülönben 3 > 2 [előre 100] [hátra 100]',
+    },
+  },
+  {
+    id: 'parentheses',
+    group: 'other',
+    names: { en: ['( )'], hu: ['( )'] },
+    inputs: [],
+    outputs: 'any',
+    doc: {
+      en: 'What is in parentheses is worked out first: (2 + 3) * 4 is 20.',
+      hu: 'Ami zárójelben van, azt számolja ki először: (2 + 3) * 4 értéke 20.',
+    },
+    example: { en: 'print (2 + 3) * 4', hu: 'kiír (2 + 3) * 4' },
   },
 ];
 

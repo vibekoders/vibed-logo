@@ -55,7 +55,14 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 - `src/turtle.js`: turtle state, its pen, and the segments `{ x1, y1, x2, y2, color, width }`
   it draws; `color` is a colour `id` from `src/colors.js`, which only `render.js` (canvas) and
   `svg.js` (SVG export) turn into CSS, both through that shared palette.
-- `src/commands.js`: the command table, `foldName()` (from `src/names.js`) and `findCommand()`.
+- `src/commands.js`: the command table, `foldName()` (from `src/names.js`) and `findCommand()`;
+  also `groups` (the reference's groups, each titled by the i18n key `group<Name>`, e.g.
+  `groupMovement`) and `syntax`, hand-written entries for the forms that are not commands
+  (`:name`, `"word`, `[ ]`, operators, `( )`) in the same format without `run`, which
+  `findCommand()` never finds.
+- `src/reference.js`: `referenceSections(lang)`, the command reference built from the table and
+  `syntax`, by group; `app.js` turns it into the Commands panel over the editor (not the output; the editor is `inert` meanwhile) (built when it
+  opens and on a language switch), whose Try it runs an example without keeping it (Back to my program restores the program from before).
 - `src/colors.js`: the one table of pen colours (`id`, `names.{en,hu}`, `css`) and `findColor()`.
 - `src/errors.js`: `LogoError` (`error.message` is English; the UI formats the code with
   its own language), `formatMessage` re-exported from `i18n.js`, and `show(value)`, which
@@ -82,7 +89,8 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 ## Rules
 
 - `src/commands.js` is the single source of truth for primitives: names in both languages,
-  typed inputs, `doc` and `example` in both languages, `run`. Never hard-code a command name
+  typed inputs, `group`, `doc` and `example` in both languages, `run`. A new command or syntax
+  form needs all of them; the reference lists it with no other change. Never hard-code a command name
   anywhere else.
 - Names are matched case- and accent-insensitively through `foldName()`; no two primitive
   names may fold to the same name (a test checks this).
@@ -101,7 +109,8 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   repo will move to another account).
 - Red-green TDD. Test through `run()` and `tokenize()`, asserting on segments, turtle
   state, output and error codes; never on pixels or private helpers.
-- Every command table example must run without errors (`test/commands.test.js`).
+- Every command table and `syntax` example must run without errors (`test/commands.test.js`,
+  `test/reference.test.js`).
 - No UI text in `index.html` or `app.js`: a new string goes into `src/i18n.js` in both
   languages and is marked in the markup (or set by `app.js` from `translate()`).
 - `localStorage` keys start with `vibed-logo.` (`vibed-logo.language` is the UI language,

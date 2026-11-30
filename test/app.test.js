@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { resolveObjectURL } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { colors } from '../src/colors.js';
-import { commands } from '../src/commands.js';
+import { commands, groups, syntax } from '../src/commands.js';
 import { languages, strings, translate } from '../src/i18n.js';
 import { run } from '../src/interpreter.js';
 import { MAX_LINK_LENGTH, shareLink } from '../src/share.js';
@@ -1052,4 +1052,247 @@ test('PNG and SVG are buttons next to Save and Share, styled like them', () => {
     assert.equal(button.getAttribute('data-i18n'), id);
     assert.equal(button.getAttribute('data-i18n-title'), `${id}Hint`);
   }
+});
+
+// --- The command reference (#14) ---
+
+const referenceButton = (page) => page.document.querySelector('#reference-button');
+const referencePanel = (page) => page.document.querySelector('#reference');
+const referenceEntry = (page, id) => referencePanel(page).querySelector(`[data-entry="${id}"]`);
+const tryIt = (page, id) => referenceEntry(page, id).querySelector('button').click();
+const GROUP_TITLES = {
+  hu: ['Mozgás', 'Toll', 'Vezérlés', 'Változók', 'Eljárások', 'Egyéb'],
+  en: ['Movement', 'Pen', 'Control', 'Variables', 'Procedures', 'Other'],
+};
+
+test('the Commands button opens the reference: every command and syntax form, by group, in Hungarian', async () => {
+  const page = await openPage();
+  const button = referenceButton(page);
+  assert.ok(page.document.querySelector('header').querySelectorAll('#reference-button').length, 'in the header');
+  assert.equal(button.textContent, 'Parancsok');
+  assert.equal(button.getAttribute('aria-controls'), 'reference');
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(referencePanel(page).hasAttribute('hidden'), true, 'closed at start');
+
+  button.click();
+  const panel = referencePanel(page);
+  assert.equal(panel.hasAttribute('hidden'), false);
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.equal(page.document.querySelector('#reference-title').textContent, 'Parancsok');
+  const sections = panel.querySelectorAll('[data-group]');
+  assert.deepEqual(sections.map((s) => s.getAttribute('data-group')), groups);
+  assert.deepEqual(sections.map((s) => s.querySelector('h3').textContent), GROUP_TITLES.hu);
+  const listed = panel.querySelectorAll('[data-entry]').map((e) => e.getAttribute('data-entry'));
+  assert.deepEqual(listed.sort(), [...commands, ...syntax].map((e) => e.id).sort(), 'every entry, once');
+
+  const forward = referenceEntry(page, 'forward');
+  assert.equal(forward.parentNode.getAttribute('data-group'), 'movement');
+  assert.equal(forward.querySelector('h4').textContent, 'előre, e');
+  const text = forward.textContent;
+  for (const part of ['Angolul: forward, fd', 'Bemenete: távolság', commands[0].doc.hu, 'előre 100', 'Próbáld ki!']) {
+    assert.ok(text.includes(part), `the forward entry shows ${part}`);
+  }
+  assert.ok(referenceEntry(page, 'repeat').textContent.includes('Bemenetei: szám, utasítások'));
+  assert.ok(!referenceEntry(page, 'arithmetic').textContent.includes('Angolul'), 'no other names when they are the same');
+  assert.equal(page.document.activeElement, page.document.querySelector('#reference-close'), 'the focus goes to the panel');
+
+  page.document.querySelector('#reference-close').click();
+  assert.equal(panel.hasAttribute('hidden'), true, 'Close closes it');
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(page.document.activeElement, button, 'the focus goes back to the button');
+  button.click();
+  assert.equal(panel.hasAttribute('hidden'), false);
+  button.click();
+  assert.equal(panel.hasAttribute('hidden'), true, 'the button toggles it');
+});
+
+test('Try it puts the example into the editor and runs it, without keeping it over the child\'s program', async () => {
+  const page = await openPage({ storage: fakeStorage({ [PROGRAM_KEY]: 'fd 10' }) });
+  page.layout();
+  type(page, 'fd 20');
+  referenceButton(page).click();
+  tryIt(page, 'forward');
+  assert.equal(page.editor.value, 'előre 100');
+  assert.equal(page.status.textContent, 'Kész!');
+  assert.deepEqual(lines(page.canvas), [[0, 0, 0, 100]]);
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 20', 'what the child typed is kept, not the example');
+  assert.equal(referencePanel(page).hasAttribute('hidden'), false, 'the reference stays open for the next example');
+
+  tryIt(page, 'print');
+  assert.equal(page.output.textContent, '14');
+  tryIt(page, 'parentheses');
+  assert.equal(page.output.textContent, '20');
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 20');
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 20', 'no pending save writes the example later');
+
+  type(page, 'előre 100 jobbra 90');
+  page.run.click();
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'előre 100 jobbra 90', 'an edit keeps it as usual');
+});
+
+test('every example in the reference runs from the page without errors, in both languages', async () => {
+  const page = await openPage();
+  referenceButton(page).click();
+  for (const lang of languages) {
+    languageButton(page, lang).click();
+    for (const entry of [...commands, ...syntax]) {
+      tryIt(page, entry.id);
+      assert.equal(page.editor.value, entry.example[lang]);
+      assert.equal(page.status.classList.contains('error'), false, `${entry.id} ${lang}: ${page.status.textContent}`);
+    }
+  }
+});
+
+test('the reference follows the language switch, open or closed', async () => {
+  const page = await openPage();
+  referenceButton(page).click();
+  languageButton(page, 'en').click();
+  assert.equal(referenceButton(page).textContent, 'Commands');
+  const sections = referencePanel(page).querySelectorAll('[data-group]');
+  assert.deepEqual(sections.map((s) => s.querySelector('h3').textContent), GROUP_TITLES.en);
+  const forward = referenceEntry(page, 'forward');
+  assert.equal(forward.querySelector('h4').textContent, 'forward, fd');
+  for (const part of ['In Hungarian: előre, e', 'Input: distance', commands[0].doc.en, 'forward 100', 'Try it!']) {
+    assert.ok(forward.textContent.includes(part), `the forward entry shows ${part}`);
+  }
+  assert.equal(referencePanel(page).querySelectorAll('[data-entry="forward"]').length, 1, 'drawn again, not added');
+  tryIt(page, 'forward');
+  assert.equal(page.editor.value, 'forward 100');
+
+  page.document.querySelector('#reference-close').click();
+  languageButton(page, 'hu').click();
+  referenceButton(page).click();
+  assert.equal(referenceEntry(page, 'forward').querySelector('h4').textContent, 'előre, e');
+});
+
+test('clicking an error closes the reference so the selected line shows', async () => {
+  const page = await openPage();
+  type(page, 'fd 10\nfoo');
+  page.run.click();
+  referenceButton(page).click();
+  page.status.click();
+  assert.equal(referencePanel(page).hasAttribute('hidden'), true);
+  assert.equal(page.document.activeElement, page.editor);
+});
+
+const isInside = (node, ancestor) => {
+  for (let n = node; n; n = n.parentNode) if (n === ancestor) return true;
+  return false;
+};
+
+test('the reference covers the editor but not the output, next to the drawing, and is hidden when closed', () => {
+  const page = fakeDocument();
+  const button = page.document.querySelector('#reference-button');
+  assert.equal(button.getAttribute('type'), 'button');
+  assert.equal(button.getAttribute('class'), 'file-button');
+  assert.equal(button.getAttribute('data-i18n'), 'reference');
+  assert.equal(button.getAttribute('data-i18n-title'), 'referenceHint');
+  const panel = page.document.querySelector('#reference');
+  const area = page.document.querySelector('[class="editor-area"]');
+  assert.equal(panel.parentNode, area, 'over the editor');
+  assert.equal(area.parentNode, page.document.querySelector('[class="pane editor-pane"]'));
+  assert.ok(isInside(page.document.querySelector('#editor'), area));
+  assert.ok(!isInside(page.document.querySelector('#output'), area), 'the printed output stays visible');
+  assert.equal(panel.getAttribute('aria-labelledby'), 'reference-title');
+  assert.match(css, /\.reference\[hidden\] \{[^}]*display: none;/);
+  // Out of grid track sizing: the panel's content never makes the editor's row taller.
+  assert.match(css, /\.editor-area \{[^}]*position: relative;[^}]*flex: 1;[^}]*min-height: 0;/);
+  assert.match(css, /\.reference \{[^}]*position: absolute;[^}]*inset: 0;/);
+  assert.match(css, /\.reference-list \{[^}]*flex: 1;[^}]*min-height: 0;[^}]*overflow-y: auto;/, 'the list scrolls on its own');
+  assert.doesNotMatch(css, /grid-row/, 'no pane is placed by hand over another');
+});
+
+test('the covered editor is inert while the reference is open, and interactive again after closing', async () => {
+  const page = await openPage();
+  referenceButton(page).click();
+  assert.equal(page.editor.hasAttribute('inert'), true, 'out of the tab order');
+  page.document.querySelector('#reference-close').click();
+  assert.equal(page.editor.hasAttribute('inert'), false);
+  type(page, 'fd 10\nfoo');
+  page.run.click();
+  referenceButton(page).click();
+  assert.equal(page.editor.hasAttribute('inert'), true);
+  page.status.click();
+  assert.equal(page.editor.hasAttribute('inert'), false, 'clicking an error closes it too');
+  assert.equal(page.document.activeElement, page.editor);
+});
+
+test('Try it on print shows the printed line while the reference is open', async () => {
+  const page = await openPage();
+  referenceButton(page).click();
+  tryIt(page, 'print');
+  assert.equal(page.output.textContent, '14');
+  assert.ok(!isInside(page.output, referencePanel(page).parentNode), 'not under the panel');
+});
+
+const backButton = (page) => page.document.querySelector('#back-to-program');
+
+test('after Try it, Back to my program puts the child\'s program back, even with storage blocked', async () => {
+  const page = await openPage({ storage: 'blocked' });
+  const back = backButton(page);
+  assert.ok(isInside(back, page.document.querySelector('header')), 'in the header, open or closed');
+  assert.equal(back.getAttribute('class'), 'file-button');
+  assert.equal(back.getAttribute('data-i18n'), 'backToProgram');
+  assert.equal(back.textContent, 'Vissza a programomhoz');
+  assert.equal(back.hasAttribute('hidden'), true, 'nothing to go back to');
+  type(page, 'fd 20');
+  referenceButton(page).click();
+  tryIt(page, 'forward');
+  assert.equal(back.hasAttribute('hidden'), false);
+  tryIt(page, 'print');
+  page.document.querySelector('#reference-close').click();
+  assert.equal(page.editor.value, commands.find((c) => c.id === 'print').example.hu);
+  assert.equal(back.hasAttribute('hidden'), false, 'still there after closing');
+  languageButton(page, 'en').click();
+  assert.equal(back.textContent, 'Back to my program');
+
+  referenceButton(page).click();
+  back.click();
+  assert.equal(page.editor.value, 'fd 20', 'the program from before the first Try it');
+  assert.equal(back.hasAttribute('hidden'), true);
+  assert.equal(referencePanel(page).hasAttribute('hidden'), true, 'the reference closes so the program shows');
+  assert.equal(page.document.activeElement, page.editor);
+});
+
+test('editing an example makes it the program: there is nothing to go back to', async () => {
+  const page = await openPage({ storage: fakeStorage({ [PROGRAM_KEY]: 'fd 10' }) });
+  referenceButton(page).click();
+  tryIt(page, 'forward');
+  page.document.querySelector('#reference-close').click();
+  type(page, 'előre 50');
+  assert.equal(backButton(page).hasAttribute('hidden'), true);
+  referenceButton(page).click();
+  tryIt(page, 'back');
+  backButton(page).click();
+  assert.equal(page.editor.value, 'előre 50');
+});
+
+test('Back to my program puts the address back too, so a reload after sharing an example shows the child\'s program', async () => {
+  const base = 'https://example.org/vibed-logo/';
+  const failing = fakeClipboard({ failing: true });
+  const fromLink = shareLink(base, SQUARE);
+  for (const [url, typed, expected] of [[base, 'fd 20', 'fd 20'], [fromLink, null, SQUARE]]) {
+    const storage = fakeStorage({ [PROGRAM_KEY]: 'fd 10' });
+    const page = await openPage({ storage, url, clipboard: failing });
+    if (typed !== null) type(page, typed);
+    referenceButton(page).click();
+    tryIt(page, 'forward');
+    await clickShare(page);
+    assert.equal(page.address.location.href, shareLink(base, page.editor.value), 'the example\'s link to copy');
+    assert.equal(page.status.textContent, strings.hu.shareNotCopied);
+    backButton(page).click();
+    assert.equal(page.status.textContent, strings.hu.statusStart, 'no notice about the example\'s link');
+    assert.equal(page.editor.value, expected);
+    assert.equal(page.address.location.href, url, 'the address from before the first Try it');
+    page.document.dispatch('visibilitychange');
+    const reloaded = await openPage({ storage, url: page.address.location.href });
+    assert.equal(reloaded.editor.value, expected, `a reload shows the child's program (${url})`);
+  }
+  const page = await openPage({ storage: fakeStorage({ [PROGRAM_KEY]: 'fd 10' }), url: fromLink });
+  referenceButton(page).click();
+  tryIt(page, 'forward');
+  backButton(page).click();
+  type(page, 'fd 30');
+  assert.equal(page.address.location.href, base, 'the program is from the link again: an edit drops it');
 });

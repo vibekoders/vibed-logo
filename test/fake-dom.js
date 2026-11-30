@@ -111,6 +111,25 @@ class FakeElement extends FakeNode {
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   hasAttribute(name) { return this.attributes.has(name); }
   removeAttribute(name) { this.attributes.delete(name); }
+  toggleAttribute(name, force = !this.hasAttribute(name)) {
+    if (!force) this.attributes.delete(name);
+    else if (!this.hasAttribute(name)) this.attributes.set(name, '');
+    return force;
+  }
+
+  // Elements and strings (text) at the end of the children, or in place of them all.
+  append(...nodes) {
+    for (const node of nodes) {
+      if (node instanceof FakeElement) node.parentNode = this;
+      this.childNodes.push(node);
+    }
+  }
+
+  replaceChildren(...nodes) {
+    for (const child of this.childNodes) if (child instanceof FakeElement) child.parentNode = null;
+    this.childNodes = [];
+    this.append(...nodes);
+  }
 
   // The focused element is the document's activeElement.
   focus() {
