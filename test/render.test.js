@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { render } from '../src/render.js';
 import { run } from '../src/interpreter.js';
 import { fakeCanvas } from './fake-dom.js';
+import { colors } from '../src/colors.js';
 
 function draw(result, { ratio = 1, width = 400, height = 300 } = {}) {
   globalThis.devicePixelRatio = ratio;
@@ -68,4 +69,34 @@ test('a hidden turtle is not drawn, but its lines are', () => {
   assert.equal(named(hidden, 'stroke').length, 1, 'the segment is stroked');
   const shown = draw(run('fd 100 ht st')).ctx.calls;
   assert.equal(named(shown, 'fill').length, 1, 'st shows the turtle again');
+});
+
+test('each segment is stroked in its own colour and width', () => {
+  const { calls } = draw(run('fd 10 setpc "red setpensize 5 fd 10')).ctx;
+  const lines = calls.slice(0, calls.findIndex(([n]) => n === 'save'));
+  const styleAtStroke = [];
+  let style = {};
+  for (const [name, value] of lines) {
+    if (name === 'strokeStyle=') style = { ...style, color: value };
+    if (name === 'lineWidth=') style = { ...style, width: value };
+    if (name === 'stroke') styleAtStroke.push(style);
+  }
+  const css = (id) => colors.find((color) => color.id === id).css;
+  assert.deepEqual(styleAtStroke, [{ color: css('black'), width: 2 }, { color: css('red'), width: 5 }]);
+});
+
+test('every palette colour reaches the canvas as its own strokeStyle', () => {
+  const source = colors.map((color) => `setpc "${color.names.en} fd 1`).join(' ');
+  const { calls } = draw(run(source)).ctx;
+  const lines = calls.slice(0, calls.findIndex(([n]) => n === 'save'));
+  const styles = [];
+  let style;
+  for (const [name, value] of lines) {
+    if (name === 'strokeStyle=') style = value;
+    if (name === 'stroke') styles.push(style);
+  }
+  assert.equal(styles.length, colors.length);
+  assert.ok(colors.length >= 12);
+  assert.equal(new Set(styles.map((s) => s.toLowerCase())).size, colors.length, 'distinct strokeStyles');
+  assert.deepEqual(styles, colors.map((color) => color.css));
 });

@@ -2,7 +2,9 @@
 // each command takes. Nodes:
 //   { type: 'call', name, command, args, line, col }   name as written, command from the table
 //   { type: 'number', value, line, col }
-//   { type: 'word', value, line, col }                  only inside lists
+//   { type: 'word', value, line, col }                  a quoted word ("red gives red),
+//                                                       or a word inside a list
+//   { type: 'quoted', value, line, col }                a quoted word inside a list
 //   { type: 'list', items, line, col }                  items are number, word and list nodes
 //   { type: 'list', items, body, line, col }            an instruction list: the input of a
 //                                                       'list' input, body is its instructions
@@ -59,7 +61,9 @@ export function parse(tokens) {
       }
       return parseCall(token);
     }
-    return { type: token.type, value: token.value, line: token.line, col: token.col };
+    // "red as an input is the word red.
+    const nodeType = token.type === 'quoted' ? 'word' : token.type;
+    return { type: nodeType, value: token.value, line: token.line, col: token.col };
   }
 
   // Bracket errors anywhere inside a list come before any other error in it: a [ nested too
@@ -138,7 +142,9 @@ function matchBrackets(tokens) {
   return { close, tooDeep, innermostUnclosed: open.at(-1) };
 }
 
-// The runtime value of a literal node: a number, a word (string) or a list (array).
+// The runtime value of a literal node: a number, a word (string) or a list (array). A quoted
+// word inside a list keeps its quote, as in UCBLogo: [setpc "red].
 export function literalValue(node) {
-  return node.type === 'list' ? node.items.map(literalValue) : node.value;
+  if (node.type === 'list') return node.items.map(literalValue);
+  return node.type === 'quoted' ? `"${node.value}` : node.value;
 }

@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { colors } from '../src/colors.js';
 import { commands } from '../src/commands.js';
 import { fakeDocument } from './fake-dom.js';
 
@@ -182,6 +183,15 @@ test('an error shows the line and an English message in the status line', async 
   run.click();
   assert.equal(status.textContent, 'Kész!');
   assert.equal(status.classList.contains('error'), false);
+});
+
+test('an unknown colour lists the valid colour names in the UI language, Hungarian', async () => {
+  const { editor, run, status } = await openPage();
+  editor.value = 'fd 10\ntsz "nincsilyen';
+  run.click();
+  assert.equal(status.textContent, `2. sor: I don't know the colour nincsilyen. Try one of these: ${
+    colors.map((color) => color.names.hu).join(', ')}.`);
+  assert.equal(status.classList.contains('error'), true);
 });
 
 test('Ctrl+Enter runs the program once, with the focus in the editor or anywhere else', async () => {

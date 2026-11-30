@@ -13,7 +13,7 @@ test('an empty program draws nothing and leaves the turtle at home', () => {
 test('fd 100 draws one segment from (0, 0) to (0, 100)', () => {
   const { turtle, segments, error } = run('fd 100');
   assert.equal(error, null);
-  assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: 0, y2: 100 }]);
+  assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: 0, y2: 100, color: 'black', width: 2 }]);
   assert.deepEqual(turtle, { x: 0, y: 100, heading: 0, visible: true });
 });
 
@@ -66,14 +66,14 @@ test('unbalanced brackets: unmatchedBracket at the lonely bracket', () => {
 test('an input of the wrong type is a runtime error: what was drawn before stays', () => {
   const { segments, turtle, error } = run('fd 10\nfd [10]');
   assertError(error, 'wrongInputType', { name: 'fd', value: '[10]' }, 2, 4);
-  assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: 0, y2: 10 }]);
+  assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: 0, y2: 10, color: 'black', width: 2 }]);
   assert.deepEqual(turtle, { x: 0, y: 10, heading: 0, visible: true });
 });
 
 test('fd with a negative number moves the turtle backward without turning it', () => {
   const { segments, turtle, error } = run('fd -10');
   assert.equal(error, null);
-  assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: 0, y2: -10 }]);
+  assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: 0, y2: -10, color: 'black', width: 2 }]);
   assert.deepEqual(turtle, { x: 0, y: -10, heading: 0, visible: true });
 });
 

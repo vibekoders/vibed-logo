@@ -2,6 +2,7 @@
 // line and the canvas.
 
 import { commands } from './commands.js';
+import { formatMessage } from './errors.js';
 import { run } from './interpreter.js';
 import { render } from './render.js';
 
@@ -9,6 +10,9 @@ const editor = document.querySelector('#editor');
 const canvas = document.querySelector('#canvas');
 const runButton = document.querySelector('#run');
 const status = document.querySelector('#status');
+
+// The UI language. Messages are still English, but names they list (e.g. colours) follow it.
+const UI_LANG = 'hu';
 
 // The editor starts with the Hungarian example of forward, taken from the command table.
 editor.value = commands.find((command) => command.id === 'forward').example.hu;
@@ -19,7 +23,8 @@ function execute() {
   result = run(editor.value);
   render(canvas, result);
   if (result.error) {
-    status.textContent = `${result.error.line}. sor: ${result.error.message}`;
+    const { code, params, line } = result.error;
+    status.textContent = `${line}. sor: ${formatMessage(code, params, UI_LANG)}`;
     status.classList.add('error');
   } else {
     status.textContent = 'Kész!';

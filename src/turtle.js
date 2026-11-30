@@ -1,6 +1,8 @@
-// The turtle: position and heading in Logo coordinates, plus the segments it has drawn.
+// The turtle: position and heading in Logo coordinates, its pen (down, colour id, size), plus
+// the segments it has drawn, each with the pen's colour and width at the time.
 // Origin in the centre, y grows upwards, heading 0 is north and grows clockwise (degrees).
 
+import { DEFAULT_COLOR } from './colors.js';
 import { LogoError } from './errors.js';
 
 export class Turtle {
@@ -9,6 +11,9 @@ export class Turtle {
     this.y = 0;
     this.heading = 0;
     this.visible = true;
+    this.penDown = true;
+    this.penColor = DEFAULT_COLOR;
+    this.penSize = 2;
     this.segments = [];
   }
 
@@ -53,10 +58,12 @@ export class Turtle {
     this.heading = 0;
   }
 
-  // Moves in a straight line to (x, y), drawing a segment.
+  // Moves in a straight line to (x, y), drawing a segment if the pen is down.
   moveTo(x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new LogoError('turtleTooFar');
-    this.segments.push({ x1: this.x, y1: this.y, x2: x, y2: y });
+    if (this.penDown) {
+      this.segments.push({ x1: this.x, y1: this.y, x2: x, y2: y, color: this.penColor, width: this.penSize });
+    }
     this.x = x;
     this.y = y;
   }

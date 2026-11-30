@@ -18,21 +18,25 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 ```
 
 - `src/lexer.js`: `tokenize(source)` → tokens `{ type, value, line, col }`; types are
-  `number`, `word`, `[`, `]`. `;` starts a comment. Line and col are 1-based; col counts code
+  `number`, `word`, `quoted` (`"red`, value `red`), `[`, `]`. `;` starts a comment. Line and col are 1-based; col counts code
   points and CR, LF and CRLF all end a line.
 - `src/parser.js`: `parse(tokens)` → instruction nodes (`call`, `number`, `word`, `list`),
   using the command table for input counts. Syntax errors are thrown here, so nothing runs.
   The `[ ... ]` given to a `list` input is an instruction list: a `list` node with a `body`
   of parsed instructions, so errors inside it are syntax errors too.
 - `src/interpreter.js`: `run(source, { maxSteps })` → `{ turtle: { x, y, heading, visible },
-  segments, error }`. Input types (`number`, `list`) are checked at run time. Every primitive
+  segments, error }`. Input types (`number`, `word`, `list`) are checked at run time; a
+  `word` input takes a quoted word or a number. Every primitive
   call, reporters included, is a step; more than `maxSteps` (default 1,000,000; a bad value
   throws `TypeError`/`RangeError`) stops the run with `tooLong`.
   Primitives get `ctx = { turtle, runList(list), repcounts }`: run an instruction list with
   `ctx.runList(list)`, never by walking the parse tree themselves.
-- `src/turtle.js`: turtle state and the segments `{ x1, y1, x2, y2 }` it draws.
-- `src/commands.js`: the command table, `foldName()` and `findCommand()`.
-- `src/errors.js`: `LogoError`, the messages per code (`formatMessage`), `show(value)`.
+- `src/turtle.js`: turtle state, its pen, and the segments `{ x1, y1, x2, y2, color, width }`
+  it draws; `color` is a colour `id` from `src/colors.js`, which only `render.js` turns into CSS.
+- `src/commands.js`: the command table, `foldName()` (from `src/names.js`) and `findCommand()`.
+- `src/colors.js`: the one table of pen colours (`id`, `names.{en,hu}`, `css`) and `findColor()`.
+- `src/errors.js`: `LogoError`, the messages per code (`formatMessage(code, params, lang)`;
+  `error.message` is English, the UI formats with its own language), `show(value)`.
 - `src/render.js` (canvas) and `src/app.js` (UI wiring) are the only browser-only modules.
 
 ## Rules

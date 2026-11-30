@@ -84,5 +84,6 @@ function instructionListValue(node, ctx) {
 function hasType(value, type) {
   if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (type === 'list') return Array.isArray(value);
+  if (type === 'word') return typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value));
   return true;
 }

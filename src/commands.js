@@ -4,14 +4,17 @@
 // Each entry:
 //   id       stable internal name
 //   names    { en: [...], hu: [...] }, the long name first; matched case- and accent-insensitively
-//   inputs   [{ type, name: { en, hu } }], type is 'number' or 'list' (an instruction list)
+//   inputs   [{ type, name: { en, hu } }], type is 'number', 'word' (a quoted word such as
+//            "red, or a number) or 'list' (an instruction list)
 //   outputs  false for commands, or the type of the value a reporter outputs
 //   doc      { en, hu }, one line
 //   example  { en, hu }, a program that runs without errors
 //   run      (ctx, args) => value, ctx is { turtle, runList(list), repcounts }
 //            (repcounts: the round of each running repeat, innermost last)
 
-import { LogoError } from './errors.js';
+import { findColor } from './colors.js';
+import { LogoError, show } from './errors.js';
+import { foldName } from './names.js';
 
 export const commands = [
   {
@@ -111,6 +114,61 @@ export const commands = [
     run: ({ turtle }) => { turtle.visible = true; },
   },
   {
+    id: 'penup',
+    names: { en: ['penup', 'pu'], hu: ['tollatfel', 'tf'] },
+    inputs: [],
+    outputs: false,
+    doc: {
+      en: 'Lifts the pen: the turtle moves without drawing until pendown.',
+      hu: 'Felemeli a tollat: a teknőc nem rajzol, amíg le nem teszi.',
+    },
+    example: { en: 'forward 50 penup forward 50 pendown forward 50', hu: 'előre 50 tollatfel előre 50 tollatle előre 50' },
+    run: ({ turtle }) => { turtle.penDown = false; },
+  },
+  {
+    id: 'pendown',
+    names: { en: ['pendown', 'pd'], hu: ['tollatle', 'tl'] },
+    inputs: [],
+    outputs: false,
+    doc: {
+      en: 'Puts the pen down again: the turtle draws when it moves.',
+      hu: 'Újra leteszi a tollat: a teknőc rajzol, amikor mozog.',
+    },
+    example: { en: 'penup forward 50 pendown forward 50', hu: 'tollatfel előre 50 tollatle előre 50' },
+    run: ({ turtle }) => { turtle.penDown = true; },
+  },
+  {
+    id: 'setpencolor',
+    names: { en: ['setpencolor', 'setpc'], hu: ['tollszín', 'tsz'] },
+    inputs: [{ type: 'word', name: { en: 'color', hu: 'szín' } }],
+    outputs: false,
+    doc: {
+      en: 'Changes the colour of the pen, e.g. "red. The lines drawn so far keep their colour.',
+      hu: 'Megváltoztatja a toll színét, például "piros. A már megrajzolt vonalak színe marad.',
+    },
+    example: { en: 'setpencolor "red forward 100', hu: 'tollszín "piros előre 100' },
+    run: ({ turtle }, [name]) => {
+      const color = findColor(String(name));
+      if (!color) throw new LogoError('unknownColor', { value: show(name) });
+      turtle.penColor = color.id;
+    },
+  },
+  {
+    id: 'setpensize',
+    names: { en: ['setpensize'], hu: ['tollvastagság', 'tv'] },
+    inputs: [{ type: 'number', name: { en: 'size', hu: 'vastagság' } }],
+    outputs: false,
+    doc: {
+      en: 'Changes how thick the pen draws, in steps. The size must be more than 0.',
+      hu: 'Megváltoztatja, milyen vastagon rajzol a toll, lépésben. 0-nál nagyobbnak kell lennie.',
+    },
+    example: { en: 'setpensize 5 forward 100', hu: 'tollvastagság 5 előre 100' },
+    run: ({ turtle }, [size]) => {
+      if (size <= 0) throw new LogoError('wrongInputType', { value: show(size) });
+      turtle.penSize = size;
+    },
+  },
+  {
     id: 'repeat',
     names: { en: ['repeat'], hu: ['ismételd', 'ism'] },
     inputs: [
@@ -154,10 +212,7 @@ export const commands = [
   },
 ];
 
-// Folds a name to its base letters in lower case: ELŐRE, elöre and elore all become elore.
-export function foldName(name) {
-  return name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-}
+export { foldName };
 
 const byFoldedName = new Map();
 for (const command of commands) {

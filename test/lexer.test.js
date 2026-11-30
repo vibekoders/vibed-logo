@@ -92,3 +92,47 @@ test('a number may have an exponent: 1e7, 2.5e-3, -1E2', () => {
     assert.throws(() => tokenize(source), (error) => error.code === 'unexpectedCharacter' && error.col === 3);
   }
 });
+
+test('a quoted word is a word token without the quote', () => {
+  assert.deepEqual(brief(tokenize('setpc "red tsz "Piros\n["kék]')), [
+    { type: 'word', value: 'setpc', line: 1, col: 1 },
+    { type: 'quoted', value: 'red', line: 1, col: 7 },
+    { type: 'word', value: 'tsz', line: 1, col: 12 },
+    { type: 'quoted', value: 'Piros', line: 1, col: 16 },
+    { type: '[', value: '[', line: 2, col: 1 },
+    { type: 'quoted', value: 'kék', line: 2, col: 2 },
+    { type: ']', value: ']', line: 2, col: 6 },
+  ]);
+});
+
+test('a quoted word runs to a space, a bracket, a parenthesis or a comment, as in Logo', () => {
+  assert.deepEqual(brief(tokenize('setpc "light-blue ["a+b]"x;c\n"10')), [
+    { type: 'word', value: 'setpc', line: 1, col: 1 },
+    { type: 'quoted', value: 'light-blue', line: 1, col: 7 },
+    { type: '[', value: '[', line: 1, col: 19 },
+    { type: 'quoted', value: 'a+b', line: 1, col: 20 },
+    { type: ']', value: ']', line: 1, col: 24 },
+    { type: 'quoted', value: 'x', line: 1, col: 25 },
+    { type: 'quoted', value: '10', line: 2, col: 1 },
+  ]);
+  assert.throws(() => tokenize('"red(x'), (error) => error.code === 'unexpectedCharacter' && error.col === 5);
+});
+
+test('a quote followed by a delimiter or the end is the empty quoted word', () => {
+  assert.deepEqual(brief(tokenize('setpc "')), [
+    { type: 'word', value: 'setpc', line: 1, col: 1 },
+    { type: 'quoted', value: '', line: 1, col: 7 },
+  ]);
+  assert.deepEqual(brief(tokenize('" red ["]"[x];c\n"')), [
+    { type: 'quoted', value: '', line: 1, col: 1 },
+    { type: 'word', value: 'red', line: 1, col: 3 },
+    { type: '[', value: '[', line: 1, col: 7 },
+    { type: 'quoted', value: '', line: 1, col: 8 },
+    { type: ']', value: ']', line: 1, col: 9 },
+    { type: 'quoted', value: '', line: 1, col: 10 },
+    { type: '[', value: '[', line: 1, col: 11 },
+    { type: 'word', value: 'x', line: 1, col: 12 },
+    { type: ']', value: ']', line: 1, col: 13 },
+    { type: 'quoted', value: '', line: 2, col: 1 },
+  ]);
+});

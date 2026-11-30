@@ -6,10 +6,10 @@ test('the square program draws four segments that close back at (0, 0)', () => {
   const { segments, turtle, error } = run('fd 100 rt 90 fd 100 rt 90 fd 100 rt 90 fd 100');
   assert.equal(error, null);
   assert.deepEqual(segments, [
-    { x1: 0, y1: 0, x2: 0, y2: 100 },
-    { x1: 0, y1: 100, x2: 100, y2: 100 },
-    { x1: 100, y1: 100, x2: 100, y2: 0 },
-    { x1: 100, y1: 0, x2: 0, y2: 0 },
+    { x1: 0, y1: 0, x2: 0, y2: 100, color: 'black', width: 2 },
+    { x1: 0, y1: 100, x2: 100, y2: 100, color: 'black', width: 2 },
+    { x1: 100, y1: 100, x2: 100, y2: 0, color: 'black', width: 2 },
+    { x1: 100, y1: 0, x2: 0, y2: 0, color: 'black', width: 2 },
   ]);
   assert.equal(turtle.x, 0);
   assert.equal(turtle.y, 0);
@@ -26,13 +26,13 @@ test('rt turns right, lt turns left and bk moves backward', () => {
   assert.deepEqual(endsAt('rt 90 fd 50'), [50, 0]);
   assert.deepEqual(endsAt('lt 90 fd 50'), [-50, 0]);
   assert.deepEqual(endsAt('bk 30'), [0, -30]);
-  assert.deepEqual(run('bk 30').segments, [{ x1: 0, y1: 0, x2: 0, y2: -30 }]);
+  assert.deepEqual(run('bk 30').segments, [{ x1: 0, y1: 0, x2: 0, y2: -30, color: 'black', width: 2 }]);
 });
 
 test('bk moves against the current heading without turning', () => {
   const { segments, turtle, error } = run('rt 90 bk 30');
   assert.equal(error, null);
-  assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: -30, y2: 0 }]);
+  assert.deepEqual(segments, [{ x1: 0, y1: 0, x2: -30, y2: 0, color: 'black', width: 2 }]);
   assert.equal(turtle.heading, 90);
 });
 
@@ -84,13 +84,13 @@ test('home draws a line back to the origin and faces north again', () => {
   const { segments, turtle, error } = run('rt 90 fd 50 home');
   assert.equal(error, null);
   assert.deepEqual(segments, [
-    { x1: 0, y1: 0, x2: 50, y2: 0 },
-    { x1: 50, y1: 0, x2: 0, y2: 0 },
+    { x1: 0, y1: 0, x2: 50, y2: 0, color: 'black', width: 2 },
+    { x1: 50, y1: 0, x2: 0, y2: 0, color: 'black', width: 2 },
   ]);
   assert.equal(turtle.x, 0);
   assert.equal(turtle.y, 0);
   assert.equal(turtle.heading, 0);
-  assert.deepEqual(run('fd 50 home').segments.at(-1), { x1: 0, y1: 50, x2: 0, y2: 0 });
+  assert.deepEqual(run('fd 50 home').segments.at(-1), { x1: 0, y1: 50, x2: 0, y2: 0, color: 'black', width: 2 });
 });
 
 test('cs erases the drawing and sends the turtle home without drawing', () => {
@@ -100,7 +100,7 @@ test('cs erases the drawing and sends the turtle home without drawing', () => {
   assert.equal(turtle.x, 0);
   assert.equal(turtle.y, 0);
   assert.equal(turtle.heading, 0);
-  assert.deepEqual(run('fd 50 cs fd 10').segments, [{ x1: 0, y1: 0, x2: 0, y2: 10 }]);
+  assert.deepEqual(run('fd 50 cs fd 10').segments, [{ x1: 0, y1: 0, x2: 0, y2: 10, color: 'black', width: 2 }]);
 });
 
 test('ht hides the turtle and st shows it again', () => {

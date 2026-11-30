@@ -1,9 +1,9 @@
-// Draws the result of run() on a <canvas>: the segments, then the turtle as a small arrow
-// unless it is hidden.
+// Draws the result of run() on a <canvas>: the segments, each in its own pen colour and width,
+// then the turtle as a small arrow unless it is hidden.
 // Logo coordinates (origin in the centre, y up) map to CSS pixels, sharp on high-DPI screens.
 
-const INK = '#2b2d42';
-const LINE_WIDTH = 2;
+import { colorById } from './colors.js';
+
 const TURTLE_FILL = '#2a9d8f';
 const TURTLE_EDGE = '#1d6f66';
 
@@ -21,9 +21,9 @@ export function render(canvas, { turtle, segments }) {
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = LINE_WIDTH;
-  for (const { x1, y1, x2, y2 } of segments) {
+  for (const { x1, y1, x2, y2, color, width } of segments) {
+    ctx.strokeStyle = colorById(color).css;
+    ctx.lineWidth = width;
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);

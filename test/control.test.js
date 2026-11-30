@@ -33,10 +33,10 @@ test('repeat 4 [fd 100 rt 90] draws a square', () => {
   const { segments, turtle, error } = run('repeat 4 [fd 100 rt 90]');
   assert.equal(error, null);
   assert.deepEqual(segments, [
-    { x1: 0, y1: 0, x2: 0, y2: 100 },
-    { x1: 0, y1: 100, x2: 100, y2: 100 },
-    { x1: 100, y1: 100, x2: 100, y2: 0 },
-    { x1: 100, y1: 0, x2: 0, y2: 0 },
+    { x1: 0, y1: 0, x2: 0, y2: 100, color: 'black', width: 2 },
+    { x1: 0, y1: 100, x2: 100, y2: 100, color: 'black', width: 2 },
+    { x1: 100, y1: 100, x2: 100, y2: 0, color: 'black', width: 2 },
+    { x1: 100, y1: 0, x2: 0, y2: 0, color: 'black', width: 2 },
   ]);
   assert.deepEqual(turtle, { x: 0, y: 0, heading: 0, visible: true });
 });
@@ -52,9 +52,9 @@ test('repeat 3 [fd repcount] moves 1, 2, 3 steps', () => {
   const { segments, error } = run('repeat 3 [fd repcount]');
   assert.equal(error, null);
   assert.deepEqual(segments, [
-    { x1: 0, y1: 0, x2: 0, y2: 1 },
-    { x1: 0, y1: 1, x2: 0, y2: 3 },
-    { x1: 0, y1: 3, x2: 0, y2: 6 },
+    { x1: 0, y1: 0, x2: 0, y2: 1, color: 'black', width: 2 },
+    { x1: 0, y1: 1, x2: 0, y2: 3, color: 'black', width: 2 },
+    { x1: 0, y1: 3, x2: 0, y2: 6, color: 'black', width: 2 },
   ]);
 });
 
