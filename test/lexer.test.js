@@ -68,15 +68,45 @@ test('a minus sign right before a number at the start of a token makes it negati
   ]);
 });
 
-test('any other minus sign is still an unexpected character', () => {
-  for (const [source, col] of [['fd - 10', 4], ['fd 10-5', 6], ['fd -x', 4], ['fd -1x', 4]]) {
-    assert.throws(() => tokenize(source), (error) => {
-      assert.equal(error.code, 'unexpectedCharacter', source);
-      assert.deepEqual(error.params, { char: '-' }, source);
-      assert.equal(error.col, col, source);
-      return true;
-    });
-  }
+test('any other minus sign is a - token; with a space before and none after, it is unary', () => {
+  const minus = (source) => tokenize(source).map(({ type, value, unary, col }) => [type, value, unary, col]);
+  assert.deepEqual(minus('fd - 10'), [['word', 'fd', undefined, 1], ['-', '-', undefined, 4], ['number', 10, undefined, 6]]);
+  assert.deepEqual(minus('fd 10-5'), [['word', 'fd', undefined, 1], ['number', 10, undefined, 4], ['-', '-', undefined, 6], ['number', 5, undefined, 7]]);
+  assert.deepEqual(minus('fd -x'), [['word', 'fd', undefined, 1], ['-', '-', true, 4], ['word', 'x', undefined, 5]]);
+  assert.deepEqual(minus('fd -1x'), [['word', 'fd', undefined, 1], ['-', '-', true, 4], ['word', '1x', undefined, 5]]);
+  assert.deepEqual(minus('3 -:a (-2'), [['number', 3, undefined, 1], ['-', '-', true, 3], ['variable', 'a', undefined, 4],
+    ['(', '(', undefined, 7], ['number', -2, undefined, 8]]);
+  assert.deepEqual(minus('[]-1 ]-:a'), [['[', '[', undefined, 1], [']', ']', undefined, 2], ['-', '-', undefined, 3],
+    ['number', 1, undefined, 4], [']', ']', undefined, 6], ['-', '-', undefined, 7], ['variable', 'a', undefined, 8]]);
+});
+
+test('reads parentheses, the operators + * / and :variables', () => {
+  assert.deepEqual(brief(tokenize('(2+:a)*:szám/x')), [
+    { type: '(', value: '(', line: 1, col: 1 },
+    { type: 'number', value: 2, line: 1, col: 2 },
+    { type: '+', value: '+', line: 1, col: 3 },
+    { type: 'variable', value: 'a', line: 1, col: 4 },
+    { type: ')', value: ')', line: 1, col: 6 },
+    { type: '*', value: '*', line: 1, col: 7 },
+    { type: 'variable', value: 'szám', line: 1, col: 8 },
+    { type: '/', value: '/', line: 1, col: 13 },
+    { type: 'word', value: 'x', line: 1, col: 14 },
+  ]);
+  assert.throws(() => tokenize('print : a'), (error) => error.code === 'unexpectedCharacter' && error.col === 7);
+});
+
+test('a :variable name runs to a space, a bracket, a parenthesis, an operator or a comment', () => {
+  assert.deepEqual(brief(tokenize(':a:b :x!+1 [:c];d')), [
+    { type: 'variable', value: 'a:b', line: 1, col: 1 },
+    { type: 'variable', value: 'x!', line: 1, col: 6 },
+    { type: '+', value: '+', line: 1, col: 9 },
+    { type: 'number', value: 1, line: 1, col: 10 },
+    { type: '[', value: '[', line: 1, col: 12 },
+    { type: 'variable', value: 'c', line: 1, col: 13 },
+    { type: ']', value: ']', line: 1, col: 15 },
+  ]);
+  assert.deepEqual(brief(tokenize(':a-1 :a*2 :a/2 (:a)')).map((t) => t.type),
+    ['variable', '-', 'number', 'variable', '*', 'number', 'variable', '/', 'number', '(', 'variable', ')']);
 });
 
 test('a number may have an exponent: 1e7, 2.5e-3, -1E2', () => {
@@ -88,9 +118,9 @@ test('a number may have an exponent: 1e7, 2.5e-3, -1E2', () => {
   ]);
   // Anything else that starts with digits is still a word.
   assert.deepEqual(brief(tokenize('1e 1e7x 10abc')).map((t) => t.type), ['word', 'word', 'word']);
-  for (const source of ['1e-', '1e-3x']) {
-    assert.throws(() => tokenize(source), (error) => error.code === 'unexpectedCharacter' && error.col === 3);
-  }
+  // When the digits after 1e- do not make a number, the - is a minus sign.
+  assert.deepEqual(brief(tokenize('1e-')).map((t) => [t.type, t.col]), [['word', 1], ['-', 3]]);
+  assert.deepEqual(brief(tokenize('1e-3x')).map((t) => [t.type, t.col]), [['word', 1], ['-', 3], ['word', 4]]);
 });
 
 test('a quoted word is a word token without the quote', () => {
@@ -115,7 +145,7 @@ test('a quoted word runs to a space, a bracket, a parenthesis or a comment, as i
     { type: 'quoted', value: 'x', line: 1, col: 25 },
     { type: 'quoted', value: '10', line: 2, col: 1 },
   ]);
-  assert.throws(() => tokenize('"red(x'), (error) => error.code === 'unexpectedCharacter' && error.col === 5);
+  assert.deepEqual(brief(tokenize('"red(x')).map((t) => [t.type, t.col]), [['quoted', 1], ['(', 5], ['word', 6]]);
 });
 
 test('a quote followed by a delimiter or the end is the empty quoted word', () => {

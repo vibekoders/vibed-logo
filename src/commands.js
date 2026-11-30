@@ -5,15 +5,17 @@
 //   id       stable internal name
 //   names    { en: [...], hu: [...] }, the long name first; matched case- and accent-insensitively
 //   inputs   [{ type, name: { en, hu } }], type is 'number', 'word' (a quoted word such as
-//            "red, or a number) or 'list' (an instruction list)
+//            "red, or a number), 'list' (an instruction list) or 'any' (any value)
 //   outputs  false for commands, or the type of the value a reporter outputs
 //   doc      { en, hu }, one line
 //   example  { en, hu }, a program that runs without errors
-//   run      (ctx, args) => value, ctx is { turtle, runList(list), repcounts }
-//            (repcounts: the round of each running repeat, innermost last)
+//   run      (ctx, args) => value, ctx is { turtle, runList(list), repcounts, variables, output }
+//            (repcounts: the round of each running repeat, innermost last; variables: values
+//            by foldName() of the name; output: the lines printed so far)
 
 import { findColor } from './colors.js';
 import { LogoError, show } from './errors.js';
+import { isVariableName } from './lexer.js';
 import { foldName } from './names.js';
 
 export const commands = [
@@ -209,6 +211,41 @@ export const commands = [
       if (repcounts.length === 0) throw new LogoError('notInsideRepeat');
       return repcounts[repcounts.length - 1];
     },
+  },
+  {
+    id: 'make',
+    names: { en: ['make'], hu: ['legyen'] },
+    inputs: [
+      { type: 'word', name: { en: 'name', hu: 'név' } },
+      { type: 'any', name: { en: 'value', hu: 'érték' } },
+    ],
+    outputs: false,
+    doc: {
+      en: 'Gives a variable a value: make "side 100. Then :side is 100.',
+      hu: 'Értéket ad egy változónak: legyen "oldal 100. Ezután :oldal értéke 100.',
+    },
+    example: {
+      en: 'make "side 100 repeat 4 [forward :side right 90]',
+      hu: 'legyen "oldal 100 ismételd 4 [előre :oldal jobbra 90]',
+    },
+    run: ({ variables }, [name, value]) => {
+      // make "side-length could never be read back: :side-length is :side - length.
+      if (!isVariableName(String(name))) throw new LogoError('badVariableName', { value: String(name) });
+      variables.set(foldName(String(name)), value);
+    },
+  },
+  {
+    id: 'print',
+    names: { en: ['print', 'pr'], hu: ['kiír', 'ki'] },
+    inputs: [{ type: 'any', name: { en: 'value', hu: 'érték' } }],
+    outputs: false,
+    doc: {
+      en: 'Writes a number or a word on a new line under the program.',
+      hu: 'Kiír egy számot vagy egy szót egy új sorba a program alá.',
+    },
+    example: { en: 'print 2 + 3 * 4', hu: 'kiír 2 + 3 * 4' },
+    // A list is printed without its outer brackets, as in UCBLogo.
+    run: ({ output }, [value]) => { output.push(Array.isArray(value) ? show(value).slice(1, -1) : show(value)); },
   },
 ];
 

@@ -15,9 +15,23 @@ const messages = {
     unknownCommand: ({ name }) => `I don't know how to ${name}.`,
     wrongInputType: ({ name, value }) => `${name} doesn't like ${value} as an input.`,
     notAList: ({ name, value }) => `${name} needs a list of instructions in [ ] here, not ${value}.`,
-    unmatchedBracket: ({ bracket }) =>
-      bracket === '[' ? 'This [ is never closed with a ].' : 'This ] has no [ before it.',
-    tooDeeplyNested: ({ limit }) => `Lists can only be nested ${limit} deep.`,
+    unmatchedBracket: ({ bracket }) => ({
+      '[': 'This [ is never closed with a ].',
+      ']': 'This ] has no [ before it.',
+      '(': 'This ( is never closed with a ).',
+      ')': 'This ) has no ( before it.',
+    })[bracket],
+    tooDeeplyNested: ({ limit, bracket }) => (bracket === '('
+      ? `Parentheses and lists can only be nested ${limit} deep.`
+      : `Lists can only be nested ${limit} deep.`),
+    emptyParentheses: () => 'There is nothing inside these ( ).',
+    tooMuchInParentheses: () => 'There is more than one value inside these ( ).',
+    unsetVariable: ({ name }) => `:${name} has no value yet.`,
+    badVariableName: ({ value }) => (value === ''
+      ? 'A variable needs a name.'
+      : `${value} can't be the name of a variable: :${value} would not read it. Leave out spaces, [ ] ( ) ; and + - * / = < >.`),
+    divideByZero: () => "I can't divide by zero.",
+    numberTooBig: () => 'That number is too big for me.',
     notInsideRepeat: ({ name }) => `${name} only works inside a loop.`,
     tooLong: () => 'The program took too long, so I stopped it.',
     unknownColor: ({ value }, lang) =>
@@ -42,7 +56,10 @@ export class LogoError extends Error {
   }
 }
 
-// How a value is written in a message: numbers and words as they are, lists in brackets.
+// How a value is written in a message or by print: words as they are, lists in brackets, and
+// numbers with at most 15 significant digits, so 0.1 + 0.2 shows as 0.3 (whole numbers whole).
 export function show(value) {
-  return Array.isArray(value) ? `[${value.map(show).join(' ')}]` : String(value);
+  if (Array.isArray(value)) return `[${value.map(show).join(' ')}]`;
+  if (typeof value === 'number' && !Number.isInteger(value)) return String(Number(value.toPrecision(15)));
+  return String(value);
 }

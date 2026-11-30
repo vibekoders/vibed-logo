@@ -1,10 +1,12 @@
-// run(source) executes a whole program from a clean state and returns { turtle, segments, error }.
+// run(source) executes a whole program from a clean state and returns
+// { turtle, segments, output, error }; output holds the lines print wrote, in order.
 // A syntax error means nothing runs; a runtime error keeps what was drawn before it.
 // A run may call at most maxSteps primitives, so an endless loop stops with tooLong.
 
 import { LogoError, show } from './errors.js';
 import { tokenize } from './lexer.js';
 import { literalValue, parse } from './parser.js';
+import { foldName } from './names.js';
 import { Turtle } from './turtle.js';
 
 export const MAX_STEPS = 1_000_000;
@@ -24,6 +26,8 @@ export function run(source, { maxSteps = MAX_STEPS } = {}) {
     bodies,
     listValues: new Map(),
     repcounts: [],
+    variables: new Map(),
+    output: [],
     steps: 0,
     maxSteps,
     runList: (list) => runInstructions(bodies.get(list), ctx),
@@ -35,25 +39,47 @@ export function run(source, { maxSteps = MAX_STEPS } = {}) {
     if (!(e instanceof LogoError)) throw e;
     error = e;
   }
-  return { turtle: turtle.state(), segments: turtle.segments, error };
+  return { turtle: turtle.state(), segments: turtle.segments, output: ctx.output, error };
 }
 
 function runInstructions(instructions, ctx) {
   for (const instruction of instructions) {
     const value = evaluate(instruction, ctx);
-    // A reporter's value that nobody uses: the child forgot to say what to do with it.
-    if (instruction.command.outputs) throw new LogoError('noCommand', { value: show(value) }, instruction);
+    // A value that nobody uses (100, 2 + 3, repcount): the child forgot to say what to do with it.
+    if (instruction.type !== 'call' || instruction.command.outputs) {
+      throw new LogoError('noCommand', { value: show(value) }, instruction);
+    }
   }
 }
 
 function evaluate(node, ctx) {
+  if (node.type === 'variable') {
+    const name = foldName(node.value);
+    if (!ctx.variables.has(name)) throw new LogoError('unsetVariable', { name: node.value }, node);
+    return ctx.variables.get(name);
+  }
+  if (node.type === 'minus') {
+    const value = number('-', evaluate(node.operand, ctx), node.operand);
+    return node.negate ? -value : value;
+  }
+  if (node.type === 'infix') {
+    let result = evaluate(node.first, ctx);
+    for (const { op, operand, line, col } of node.rest) {
+      // Only the first operand can be something other than a number: later results are sums.
+      const left = number(op, result, node.first);
+      result = arithmetic(op, left, number(op, evaluate(operand, ctx), operand), { line, col });
+    }
+    return result;
+  }
   if (node.type !== 'call') {
     return node.body ? instructionListValue(node, ctx) : literalValue(node);
   }
   const args = node.args.map((arg, i) => {
     const value = evaluate(arg, ctx);
     const { type } = node.command.inputs[i];
-    if (!hasType(value, type)) {
+    // A list input must be an instruction list from the program: a list from a variable has
+    // no parsed instructions (running those is later work).
+    if (!hasType(value, type) || (type === 'list' && !ctx.bodies.has(value))) {
       const code = type === 'list' ? 'notAList' : 'wrongInputType';
       throw new LogoError(code, { name: node.name, value: show(value) }, arg);
     }
@@ -70,15 +96,29 @@ function evaluate(node, ctx) {
 }
 
 // The value of an instruction list, built once per run; the instruction lists inside it reuse
-// their own values, so building every list of a program is linear in its size.
+// their own values, so building every list of a program is linear in its size. A number too
+// big in it is not an error yet: the body fails when it reaches it (repeat 0 [print 1e309]).
 function instructionListValue(node, ctx) {
   let value = ctx.listValues.get(node);
   if (!value) {
-    value = node.items.map((item) => (item.body ? instructionListValue(item, ctx) : literalValue(item)));
+    value = node.items.map((item) => (item.body ? instructionListValue(item, ctx) : literalValue(item, false)));
     ctx.listValues.set(node, value);
     ctx.bodies.set(value, node.body);
   }
   return value;
+}
+
+// An operand of an infix operator (or a unary minus) must be a number.
+function number(op, value, node) {
+  if (!hasType(value, 'number')) throw new LogoError('wrongInputType', { name: op, value: show(value) }, node);
+  return value;
+}
+
+function arithmetic(op, left, right, at) {
+  if (op === '/' && right === 0) throw new LogoError('divideByZero', { name: op }, at);
+  const result = op === '+' ? left + right : op === '-' ? left - right : op === '*' ? left * right : left / right;
+  if (!Number.isFinite(result)) throw new LogoError('numberTooBig', { name: op }, at);
+  return result;
 }
 
 function hasType(value, type) {

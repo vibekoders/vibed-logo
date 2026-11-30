@@ -194,6 +194,44 @@ test('an unknown colour lists the valid colour names in the UI language, Hungari
   assert.equal(status.classList.contains('error'), true);
 });
 
+test('the output panel shows the printed lines of the last run', async () => {
+  const { editor, run, output, status } = await openPage();
+  assert.equal(output.textContent, '');
+  editor.value = 'kiír 2 + 3 * 4\nlegyen "a 10 ki :a';
+  run.click();
+  assert.equal(output.textContent, '14\n10');
+  assert.equal(status.textContent, 'Kész!');
+
+  editor.value = 'print 1';
+  run.click();
+  assert.equal(output.textContent, '1', 'only the last run');
+
+  editor.value = 'print 2\nprint 1 / 0';
+  run.click();
+  assert.equal(output.textContent, '2', 'a runtime error: what this run printed before it, nothing older');
+  assert.match(status.textContent, /^2\. sor: /);
+
+  editor.value = 'fd 10';
+  run.click();
+  assert.equal(output.textContent, '', 'a run that prints nothing clears the panel');
+  assert.equal(status.textContent, 'Kész!');
+
+  editor.value = 'print 3';
+  run.click();
+
+  editor.value = 'print 1\nprint (';
+  run.click();
+  assert.equal(output.textContent, '', 'a syntax error: nothing runs, nothing is printed');
+});
+
+test('the output panel is under the editor, keeps line breaks and scrolls', () => {
+  const editorPane = html.slice(html.indexOf('class="pane editor-pane"'), html.indexOf('class="pane canvas-pane"'));
+  assert.ok(editorPane.indexOf('id="editor"') < editorPane.indexOf('id="output"'), 'under the editor');
+  assert.match(editorPane, /<pre id="output"[^>]*><\/pre>/, 'empty until a program prints');
+  assert.match(editorPane, />Kiírás</, 'a Hungarian label');
+  assert.match(css, /#output \{[^}]*white-space: pre-wrap;[^}]*overflow-y: auto;/);
+});
+
 test('Ctrl+Enter runs the program once, with the focus in the editor or anywhere else', async () => {
   for (const where of ['editor', 'body', 'run']) {
     const page = await openPage();

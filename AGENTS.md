@@ -12,31 +12,40 @@ choices are in `DECISIONS.md` and are binding unless an issue says otherwise.
 ## Architecture
 
 ```
-source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, segments, error }
+source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, segments, output, error }
                          ▲               │                      │
                     commands.js      turtle.js              render.js ─► <canvas>
 ```
 
 - `src/lexer.js`: `tokenize(source)` → tokens `{ type, value, line, col }`; types are
-  `number`, `word`, `quoted` (`"red`, value `red`), `[`, `]`. `;` starts a comment. Line and col are 1-based; col counts code
+  `number`, `word`, `quoted` (`"red`, value `red`), `variable` (`:side`, value `side`), `[`, `]`,
+  `(`, `)`, `+`, `-`, `*`, `/`. A `-` at the start of a token before a digit is part of a
+  negative number; a `-` token with a space before it and none after has `unary: true`
+  (UCBLogo's rule, see the lexer's header). `;` starts a comment. Line and col are 1-based; col counts code
   points and CR, LF and CRLF all end a line.
-- `src/parser.js`: `parse(tokens)` → instruction nodes (`call`, `number`, `word`, `list`),
-  using the command table for input counts. Syntax errors are thrown here, so nothing runs.
+- `src/parser.js`: `parse(tokens)` → instruction nodes (`call`, `number`, `word`, `variable`,
+  `list`, `minus`, `infix`), using the command table for input counts. Every input and every
+  instruction is an infix expression (`*` `/` before `+` `-`, unary minus tightest); an
+  instruction that is not a command call is a runtime `noCommand`. Syntax errors are thrown here, so nothing runs.
   The `[ ... ]` given to a `list` input is an instruction list: a `list` node with a `body`
   of parsed instructions, so errors inside it are syntax errors too.
 - `src/interpreter.js`: `run(source, { maxSteps })` → `{ turtle: { x, y, heading, visible },
-  segments, error }`. Input types (`number`, `word`, `list`) are checked at run time; a
+  segments, output, error }`; `output` is the array of lines `print` wrote. Input types (`number`, `word`, `list`) are checked at run time; a
   `word` input takes a quoted word or a number. Every primitive
   call, reporters included, is a step; more than `maxSteps` (default 1,000,000; a bad value
   throws `TypeError`/`RangeError`) stops the run with `tooLong`.
-  Primitives get `ctx = { turtle, runList(list), repcounts }`: run an instruction list with
-  `ctx.runList(list)`, never by walking the parse tree themselves.
+  Primitives get `ctx = { turtle, runList(list), repcounts, variables, output }`: run an
+  instruction list with `ctx.runList(list)`, never by walking the parse tree themselves;
+  `variables` is a `Map` keyed by `foldName(name)`, so variable names fold like command names.
+  Infix operators are syntax, not primitives: they are not in the command table and are not
+  steps; their errors use the operator as `params.name`.
 - `src/turtle.js`: turtle state, its pen, and the segments `{ x1, y1, x2, y2, color, width }`
   it draws; `color` is a colour `id` from `src/colors.js`, which only `render.js` turns into CSS.
 - `src/commands.js`: the command table, `foldName()` (from `src/names.js`) and `findCommand()`.
 - `src/colors.js`: the one table of pen colours (`id`, `names.{en,hu}`, `css`) and `findColor()`.
 - `src/errors.js`: `LogoError`, the messages per code (`formatMessage(code, params, lang)`;
-  `error.message` is English, the UI formats with its own language), `show(value)`.
+  `error.message` is English, the UI formats with its own language), `show(value)`, which
+  writes numbers with at most 15 significant digits (print and messages use it).
 - `src/render.js` (canvas) and `src/app.js` (UI wiring) are the only browser-only modules.
 
 ## Rules

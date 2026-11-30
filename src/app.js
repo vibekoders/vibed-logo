@@ -1,5 +1,5 @@
 // UI wiring: the editor, the Run button (and Ctrl+Enter anywhere on the page), the status
-// line and the canvas.
+// line, the output panel and the canvas.
 
 import { commands } from './commands.js';
 import { formatMessage } from './errors.js';
@@ -10,6 +10,7 @@ const editor = document.querySelector('#editor');
 const canvas = document.querySelector('#canvas');
 const runButton = document.querySelector('#run');
 const status = document.querySelector('#status');
+const output = document.querySelector('#output');
 
 // The UI language. Messages are still English, but names they list (e.g. colours) follow it.
 const UI_LANG = 'hu';
@@ -22,6 +23,7 @@ let result = run('');
 function execute() {
   result = run(editor.value);
   render(canvas, result);
+  output.textContent = result.output.join('\n');
   if (result.error) {
     const { code, params, line } = result.error;
     status.textContent = `${line}. sor: ${formatMessage(code, params, UI_LANG)}`;

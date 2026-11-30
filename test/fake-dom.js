@@ -76,7 +76,7 @@ class FakeElement extends FakeNode {
   }
 }
 
-// A document with the elements app.js looks up: #editor, #canvas, #run and #status.
+// A document with the elements app.js looks up: #editor, #canvas, #run, #status and #output.
 export function fakeDocument({ width = 400, height = 300 } = {}) {
   const document = new FakeNode();
   const body = new FakeElement(document);
@@ -86,6 +86,7 @@ export function fakeDocument({ width = 400, height = 300 } = {}) {
     '#canvas': canvas,
     '#run': new FakeElement(body),
     '#status': new FakeElement(body),
+    '#output': new FakeElement(body),
   };
   document.body = body;
   document.querySelector = (selector) => elements[selector] ?? null;
