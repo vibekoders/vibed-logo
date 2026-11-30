@@ -37,9 +37,31 @@ body {
 
 .tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
+
+/* Open and Save: quieter than Run, outlined in the panel colours. */
+.file-tools {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.file-button {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.file-button:hover { border-color: var(--accent); }
+.file-button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
 /* The HU / EN switch: two buttons in one pill, the current language filled. */
 .lang-switch {

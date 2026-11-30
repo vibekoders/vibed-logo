@@ -64,6 +64,10 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   both languages, and `formatMessage(code, params, lang)` (English by default). `index.html` holds no UI text: it marks elements with
   `data-i18n="key"` (text) or `data-i18n-title` / `data-i18n-aria-label` (attributes), and
   `app.js` fills them in for the UI language at load and on every HU / EN switch.
+- `src/storage.js`: the program in `localStorage` (`loadProgram(storage, lang)`, which gives the
+  welcome program when nothing is kept, and `saveProgram(storage, text)`; both take the storage
+  and never throw) and in files (`programFile(text, name)` → `<name>.logo`, `readProgramFile`,
+  `isProgramFileName`, `programName`); it uses only `Blob`/`File`, which Node has too.
 - `src/render.js` (canvas) and `src/app.js` (UI wiring) are the only browser-only modules.
 
 ## Rules
@@ -91,7 +95,8 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 - Every command table example must run without errors (`test/commands.test.js`).
 - No UI text in `index.html` or `app.js`: a new string goes into `src/i18n.js` in both
   languages and is marked in the markup (or set by `app.js` from `translate()`).
-- `localStorage` keys start with `vibed-logo.` (`vibed-logo.language` is the UI language).
+- `localStorage` keys start with `vibed-logo.` (`vibed-logo.language` is the UI language,
+  `vibed-logo.program` the editor's program).
   Reading or writing storage may throw; the page must keep working without it.
 - `render.js` and `app.js` are tested in Node with the fake DOM and recording canvas context
   in `test/fake-dom.js` (`test/render.test.js`, `test/app.test.js`); the fake DOM is built

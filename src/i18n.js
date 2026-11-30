@@ -24,6 +24,12 @@ export const strings = {
     statusDone: 'Kész!',
     statusError: ({ line, message }) => `${line}. sor: ${message}`,
     statusErrorHint: 'Kattints ide, és kijelölöm a hibás sort.',
+    open: 'Megnyitás',
+    openHint: 'Program betöltése egy .logo vagy .txt fájlból',
+    save: 'Mentés',
+    saveHint: 'A program letöltése .logo fájlként',
+    defaultFileName: 'programom',
+    openFailed: ({ name }) => `Ezt a fájlt nem tudom megnyitni: ${name}. Válassz egy .logo vagy .txt fájlt.`,
   },
   en: {
     title: 'vibed-logo – Logo for children',
@@ -40,6 +46,12 @@ export const strings = {
     statusDone: 'Done!',
     statusError: ({ line, message }) => `Line ${line}: ${message}`,
     statusErrorHint: 'Click here to select the line with the mistake.',
+    open: 'Open',
+    openHint: 'Load a program from a .logo or .txt file',
+    save: 'Save',
+    saveHint: 'Download the program as a .logo file',
+    defaultFileName: 'my-program',
+    openFailed: ({ name }) => `I can't open ${name}. Choose a .logo or .txt file.`,
   },
 };
 

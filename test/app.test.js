@@ -3,6 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { colors } from '../src/colors.js';
 import { commands } from '../src/commands.js';
@@ -577,4 +578,209 @@ test('after the program changed, clicking the error selects the same line number
   editor.value = 'fd 10';
   status.click();
   assert.deepEqual([editor.selectionStart, editor.selectionEnd], [5, 5], 'no third line: the cursor goes to the end');
+});
+
+// --- Autosave, Open and Save (#11) ---
+
+const PROGRAM_KEY = 'vibed-logo.program';
+const SQUARE = 'tanuld négyzet\n  ismételd 4 [előre 50 jobbra 90]\nvége\nnégyzet ; ő ű Ő Ű\n';
+// The child types: the editor gets text and fires an input event.
+const type = (page, text) => {
+  page.editor.value = text;
+  page.editor.dispatch('input');
+};
+
+test('the program is saved as the child types, after a short pause, and survives a reload', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const storage = fakeStorage();
+  const writes = [];
+  const setItem = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (key === PROGRAM_KEY) writes.push(value);
+    setItem(key, value);
+  };
+  const first = await openPage({ storage });
+  type(first, 'tanuld');
+  t.mock.timers.tick(100);
+  type(first, SQUARE);
+  t.mock.timers.tick(400);
+  assert.deepEqual(writes, [], 'nothing at the first key press\'s deadline: the later key press restarted the pause');
+  t.mock.timers.tick(100);
+  assert.deepEqual(writes, [SQUARE], 'one write, once typing paused');
+  t.mock.timers.tick(1000);
+  assert.deepEqual(writes, [SQUARE], 'and no more');
+  assert.equal(storage.getItem(PROGRAM_KEY), SQUARE);
+
+  const page = await openPage({ storage });
+  assert.equal(page.editor.value, SQUARE);
+  page.run.click();
+  assert.equal(page.status.textContent, 'Kész!');
+  assert.equal(page.storage.getItem('vibed-logo.language'), null, 'the language is still only stored on a switch');
+});
+
+test('running, or leaving the page, saves what was typed at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = await openPage();
+  type(page, 'fd 10');
+  page.run.click();
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 10', 'Run saves');
+  type(page, 'fd 20');
+  page.document.dispatch('visibilitychange');
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 20', 'hiding the page (a reload, closing the tab) saves');
+  t.mock.timers.tick(1000);
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 20');
+});
+
+test('without a working localStorage, typing, running and reloading still work', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const full = fakeStorage();
+  full.setItem = () => { throw new Error('QuotaExceededError'); };
+  for (const storage of ['blocked', full]) {
+    const page = await openPage({ storage });
+    type(page, 'fd 10\nfoo');
+    t.mock.timers.tick(1000);
+    page.run.click();
+    page.document.dispatch('visibilitychange');
+    assert.equal(page.status.textContent, '2. sor: Nem tudom, mit jelent: foo.');
+    const again = await openPage({ storage });
+    assert.equal(again.editor.value, commands.find((command) => command.id === 'forward').example.hu, 'the welcome program');
+  }
+});
+
+// Plays a click on Save: returns the file the page hands to the browser to download.
+function clickSave(page) {
+  const link = page.document.querySelector('#download');
+  let download = null;
+  link.addEventListener('click', () => {
+    download = { name: link.getAttribute('download'), blob: resolveObjectURL(link.getAttribute('href')) };
+  });
+  page.document.querySelector('#save').click();
+  return download;
+}
+
+test('Save downloads the program as a UTF-8 .logo file', async () => {
+  const page = await openPage();
+  type(page, SQUARE);
+  const download = clickSave(page);
+  assert.equal(download.name, 'programom.logo');
+  assert.match(download.blob.type, /^text\/plain;charset=utf-8$/i);
+  assert.equal(await download.blob.text(), SQUARE);
+  languageButton(page, 'en').click();
+  assert.equal(clickSave(page).name, 'my-program.logo', 'the default name is in the UI language');
+});
+
+// Plays choosing file in the dialog that Open shows, and waits until the page has read it.
+async function openFile(page, file) {
+  const input = page.document.querySelector('#open-file');
+  let dialogs = 0;
+  input.addEventListener('click', () => { dialogs++; });
+  page.document.querySelector('#open').click();
+  assert.equal(dialogs, 1, 'Open shows the file dialog');
+  input.files = [file];
+  input.dispatch('change');
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test('Open loads a .logo or .txt file into the editor, keeps it, and Save reuses its name', async () => {
+  const storage = fakeStorage();
+  const page = await openPage({ storage });
+  await openFile(page, new File([SQUARE], 'négyzet.logo'));
+  assert.equal(page.editor.value, SQUARE);
+  assert.equal(storage.getItem(PROGRAM_KEY), SQUARE, 'kept at once');
+  const download = clickSave(page);
+  assert.equal(download.name, 'négyzet.logo');
+  assert.equal(await download.blob.text(), SQUARE);
+
+  await openFile(page, new File(['előre 10\r\njobbra 90\r\n'], 'Jegyzet.TXT'));
+  assert.equal(page.editor.value, 'előre 10\r\njobbra 90\r\n');
+  assert.equal(clickSave(page).name, 'Jegyzet.logo');
+  page.run.click();
+  assert.equal(page.status.textContent, 'Kész!');
+
+  const again = await openPage({ storage });
+  assert.equal(again.editor.value, 'előre 10\r\njobbra 90\r\n', 'the opened program survives a reload');
+});
+
+test('Open refuses other files: the program stays, and the status line says why', async () => {
+  const page = await openPage();
+  type(page, 'fd 10\nfoo');
+  page.run.click();
+  await openFile(page, new File(['not a program'], 'kép.png'));
+  assert.equal(page.editor.value, 'fd 10\nfoo');
+  assert.equal(page.status.textContent, 'Ezt a fájlt nem tudom megnyitni: kép.png. Válassz egy .logo vagy .txt fájlt.');
+  assert.equal(page.status.hasAttribute('tabindex'), false, 'not an error of the program to click');
+  page.editor.setSelectionRange(0, 0);
+  page.status.click();
+  assert.equal(page.editor.selectionEnd, 0);
+  languageButton(page, 'en').click();
+  assert.equal(page.status.textContent, "I can't open kép.png. Choose a .logo or .txt file.");
+  page.run.click();
+  assert.equal(page.status.textContent, "Line 2: I don't know how to foo.");
+
+  const unreadable = new File(['x'], 'elveszett.logo');
+  unreadable.text = unreadable.arrayBuffer = () => Promise.reject(new Error('NotReadableError'));
+  await openFile(page, unreadable);
+  assert.equal(page.editor.value, 'fd 10\nfoo');
+  assert.equal(page.status.textContent, "I can't open elveszett.logo. Choose a .logo or .txt file.");
+
+  const stored = page.storage.getItem(PROGRAM_KEY);
+  await openFile(page, new File([new Uint8Array([0x65, 0x6c, 0xf5, 0x72, 0x65])], 'latin2.txt'));
+  assert.equal(page.editor.value, 'fd 10\nfoo', 'a file in an encoding we cannot read');
+  assert.equal(page.storage.getItem(PROGRAM_KEY), stored, 'is not kept either');
+  assert.equal(page.status.textContent, "I can't open latin2.txt. Choose a .logo or .txt file.");
+});
+
+// A file whose reading takes as long as the test likes: file.finish() ends it.
+function slowFile(text, name) {
+  const file = new File([text], name);
+  let finish;
+  const read = new Promise((resolve) => { finish = resolve; });
+  file.text = () => read;
+  file.arrayBuffer = async () => new TextEncoder().encode(await read).buffer;
+  file.finish = async () => {
+    finish(text);
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  return file;
+}
+
+test('a slow file read does not overwrite what was typed after choosing the file', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = await openPage();
+  const slow = slowFile(SQUARE, 'lassú.logo');
+  await openFile(page, slow);
+  type(page, 'fd 10');
+  await slow.finish();
+  assert.equal(page.editor.value, 'fd 10');
+  t.mock.timers.tick(1000);
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 10');
+  assert.equal(clickSave(page).name, 'programom.logo', 'the slow file\'s name is not taken either');
+});
+
+test('a slow file read does not replace a file chosen later that loaded first', async () => {
+  const page = await openPage();
+  const slow = slowFile(SQUARE, 'lassú.logo');
+  await openFile(page, slow);
+  await openFile(page, new File(['fd 20'], 'gyors.logo'));
+  assert.equal(page.editor.value, 'fd 20');
+  await slow.finish();
+  assert.equal(page.editor.value, 'fd 20');
+  assert.equal(page.storage.getItem(PROGRAM_KEY), 'fd 20');
+  assert.equal(clickSave(page).name, 'gyors.logo');
+});
+
+test('Open and Save are buttons in the header, styled, with a hidden file input and download link', () => {
+  const page = fakeDocument();
+  const header = page.document.querySelector('header');
+  for (const id of ['open', 'save']) {
+    const button = header.querySelector(`#${id}`);
+    assert.equal(button?.tagName, 'BUTTON', id);
+    assert.equal(button.getAttribute('type'), 'button');
+    assert.equal(button.getAttribute('data-i18n'), id);
+    assert.equal(button.getAttribute('data-i18n-title'), `${id}Hint`);
+  }
+  assert.match(html, /<input id="open-file" type="file" accept="\.logo,\.txt" hidden>/);
+  assert.match(html, /<a id="download" hidden><\/a>/);
+  assert.match(css, /\.file-button \{[^}]*cursor: pointer;/);
+  assert.match(css, /\.tools \{[^}]*flex-wrap: wrap;/, 'the header tools wrap on a narrow screen');
 });

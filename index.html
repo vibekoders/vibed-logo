@@ -11,6 +11,12 @@
   <header class="bar">
     <h1 class="title"><span class="mark" aria-hidden="true">▲</span> vibed-logo</h1>
     <div class="tools">
+      <div class="file-tools">
+        <button id="open" class="file-button" type="button" data-i18n="open" data-i18n-title="openHint"></button>
+        <button id="save" class="file-button" type="button" data-i18n="save" data-i18n-title="saveHint"></button>
+        <input id="open-file" type="file" accept=".logo,.txt" hidden>
+        <a id="download" hidden></a>
+      </div>
       <div class="lang-switch" role="group" data-i18n-aria-label="languageSwitch">
         <button type="button" data-lang="hu" aria-pressed="false"></button>
         <button type="button" data-lang="en" aria-pressed="false"></button>
