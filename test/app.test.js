@@ -8,7 +8,9 @@ import { readFileSync } from 'node:fs';
 import { colors } from '../src/colors.js';
 import { commands } from '../src/commands.js';
 import { languages, strings, translate } from '../src/i18n.js';
+import { run } from '../src/interpreter.js';
 import { MAX_LINK_LENGTH, shareLink } from '../src/share.js';
+import { toSVG } from '../src/svg.js';
 import { fakeAddress, fakeClipboard, fakeDocument, fakeStorage } from './fake-dom.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -338,6 +340,14 @@ test('the editor is on the left and the canvas on the right; on a narrow screen 
   assert.match(narrow, /\.workspace \{[^}]*min-height: auto;/);
 });
 
+test('on a narrow screen the file buttons wrap instead of pushing SVG off-screen', () => {
+  // Five buttons in Hungarian are wider than a 375px phone: the row must break into lines.
+  assert.match(css, /\.bar \{[^}]*flex-wrap: wrap;/, 'the header wraps');
+  assert.match(css, /\.tools \{[^}]*flex-wrap: wrap;/, 'the header tools wrap');
+  assert.match(css, /\.file-tools \{[^}]*display: flex;[^}]*flex-wrap: wrap;/, 'the file buttons wrap');
+  assert.match(css, /\.file-tools \{[^}]*max-width: 100%;/, 'the file buttons stay within the screen');
+});
+
 // --- The language switch (#9) ---
 
 const STORAGE_KEY = 'vibed-logo.language';
@@ -345,7 +355,7 @@ const BRAND = ['vibed-logo', '▲'];
 const VISIBLE_ATTRIBUTES = ['title', 'aria-label', 'placeholder', 'alt'];
 // Catalog keys whose string is the same word in both languages, on purpose. Every other key
 // must differ between the languages, so an entry left untranslated is caught.
-const SHARED_KEYS = ['editorLabel', 'runShortcut'];
+const SHARED_KEYS = ['editorLabel', 'runShortcut', 'png', 'svg'];
 // The labels and hints a child sees or a screen reader announces, written out per language
 // (not read from the catalog), so a wrong catalog entry or a lost marking both fail.
 const LABELS = {
@@ -961,4 +971,85 @@ test('Share is a button next to Open and Save, styled like them', () => {
   assert.equal(button.getAttribute('class'), 'file-button');
   assert.equal(button.getAttribute('data-i18n'), 'share');
   assert.equal(button.getAttribute('data-i18n-title'), 'shareHint');
+});
+
+// --- Export the drawing as PNG and SVG (#13) ---
+
+// Plays a click on the button with this id and waits until the page has handed a file to the
+// browser to download: returns { name, blob }, or null when nothing was downloaded.
+async function clickExport(page, id, { ratio } = {}) {
+  const link = page.document.querySelector('#download');
+  let download = null;
+  link.addEventListener('click', () => {
+    download = { name: link.getAttribute('download'), blob: resolveObjectURL(link.getAttribute('href')) };
+  });
+  globalThis.devicePixelRatio = ratio;
+  try {
+    page.document.querySelector(`#${id}`).click();
+  } finally {
+    delete globalThis.devicePixelRatio;
+  }
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+  return download;
+}
+
+test('PNG downloads the last drawing at the canvas size, on white, without the turtle', async () => {
+  const page = await openPage();
+  page.layout({ ratio: 2 });
+  type(page, 'fd 50 rt 90');
+  page.run.click();
+  page.layout({ ratio: 2 });
+  const shown = page.canvas.ctx.calls.length;
+  type(page, 'fd 10 bk 30');
+
+  const download = await clickExport(page, 'png', { ratio: 2 });
+  assert.equal(download.name, 'programom.png');
+  assert.equal(download.blob.type, 'image/png');
+  const picture = page.document.created.at(-1);
+  assert.equal(picture.tagName, 'CANVAS', 'drawn on a canvas of its own');
+  assert.deepEqual([picture.width, picture.height], [800, 600], 'the pixels of the canvas on the screen');
+  const { calls } = picture.ctx;
+  assert.deepEqual(calls.find(([n]) => n === 'fillRect'), ['fillRect', 0, 0, 800, 600]);
+  assert.ok(calls.some(([n, value]) => n === 'fillStyle=' && /^#fff(fff)?$/i.test(value)), 'white');
+  assert.deepEqual(calls.filter(([n]) => n === 'lineTo'), [['lineTo', 0, 50]], 'the last run, not the edited program');
+  assert.equal(calls.filter(([n]) => n === 'save').length, 0, 'no turtle');
+  assert.equal(page.canvas.ctx.calls.length, shown, 'the drawing on the page stays as it is, turtle and all');
+
+  languageButton(page, 'en').click();
+  assert.equal((await clickExport(page, 'png')).name, 'my-program.png', 'named like Save names the program');
+});
+
+test('PNG downloads nothing while the canvas has no size', async () => {
+  const page = await openPage();
+  page.canvas.resize(0, 0);
+  page.layout();
+  assert.equal(await clickExport(page, 'png'), null);
+});
+
+test('SVG downloads the last drawing as toSVG writes it, named after the program', async () => {
+  const page = await openPage();
+  const empty = await clickExport(page, 'svg');
+  assert.equal(empty.name, 'programom.svg');
+  assert.equal(empty.blob.type, 'image/svg+xml');
+  assert.equal(await empty.blob.text(), toSVG(run('')), 'before any run, an empty drawing');
+
+  await openFile(page, new File(['setpc "piros repeat 4 [fd 100 rt 90]'], 'négyzet.logo'));
+  page.run.click();
+  type(page, 'fd 10');
+  const square = await clickExport(page, 'svg');
+  assert.equal(square.name, 'négyzet.svg');
+  assert.equal(await square.blob.text(), toSVG(run('setpc "piros repeat 4 [fd 100 rt 90]')), 'the last run');
+});
+
+test('PNG and SVG are buttons next to Save and Share, styled like them', () => {
+  const page = fakeDocument();
+  for (const id of ['png', 'svg']) {
+    const button = page.document.querySelector('header').querySelector(`#${id}`);
+    assert.equal(button?.tagName, 'BUTTON', id);
+    assert.equal(button.parentNode, page.document.querySelector('#share').parentNode);
+    assert.equal(button.getAttribute('type'), 'button');
+    assert.equal(button.getAttribute('class'), 'file-button');
+    assert.equal(button.getAttribute('data-i18n'), id);
+    assert.equal(button.getAttribute('data-i18n-title'), `${id}Hint`);
+  }
 });

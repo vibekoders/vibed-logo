@@ -53,7 +53,8 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
   Infix operators are syntax, not primitives: they are not in the command table and are not
   steps; their errors use the operator as `params.name`.
 - `src/turtle.js`: turtle state, its pen, and the segments `{ x1, y1, x2, y2, color, width }`
-  it draws; `color` is a colour `id` from `src/colors.js`, which only `render.js` turns into CSS.
+  it draws; `color` is a colour `id` from `src/colors.js`, which only `render.js` (canvas) and
+  `svg.js` (SVG export) turn into CSS, both through that shared palette.
 - `src/commands.js`: the command table, `foldName()` (from `src/names.js`) and `findCommand()`.
 - `src/colors.js`: the one table of pen colours (`id`, `names.{en,hu}`, `css`) and `findColor()`.
 - `src/errors.js`: `LogoError` (`error.message` is English; the UI formats the code with
@@ -71,6 +72,9 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 - `src/share.js`: the program in a link, `<page>#code=<UTF-8 as base64url, no padding>`
   (`shareLink(pageUrl, text)`, `programFromHash(hash)`, which gives null for a missing,
   malformed or blank program and never throws; `MAX_LINK_LENGTH` is 8,000).
+- `src/svg.js`: `toSVG(result)`, the drawing of a run as an SVG file (one `<line>` per segment,
+  y flipped, white background, cropped with `SVG_MARGIN`). `render(canvas, result, options)`
+  takes `{ size, background, showTurtle }` for pictures drawn off the page (the PNG export).
 - `src/render.js` (canvas) and `src/app.js` (UI wiring) are the only browser-only modules.
   `app.js` reads `document`, `localStorage`, `location`, `history` and `navigator.clipboard`
   once, at load, so the tests can hand it fakes.

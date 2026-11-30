@@ -36,6 +36,10 @@ export const strings = {
     shareNotCopied: 'Nem tudtam a vágólapra tenni a linket. Másold ki a címsorból.',
     shareEmpty: 'Nincs mit megosztani: a program üres. Írj be valamit, és próbáld újra.',
     shareTooLong: 'Ez a program túl hosszú egy linkhez. Mentsd el fájlba a Mentés gombbal, és azt oszd meg.',
+    png: 'PNG',
+    pngHint: 'A rajz letöltése PNG képként',
+    svg: 'SVG',
+    svgHint: 'A rajz letöltése SVG vektoros képként',
   },
   en: {
     title: 'vibed-logo – Logo for children',
@@ -64,6 +68,10 @@ export const strings = {
     shareNotCopied: "I couldn't copy the link. Copy it from the address bar.",
     shareEmpty: 'There is nothing to share: the program is empty. Type something and try again.',
     shareTooLong: 'This program is too long for a link. Save it to a file with Save and share that.',
+    png: 'PNG',
+    pngHint: 'Download the drawing as a PNG picture',
+    svg: 'SVG',
+    svgHint: 'Download the drawing as an SVG vector picture',
   },
 };
 

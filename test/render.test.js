@@ -100,3 +100,26 @@ test('every palette colour reaches the canvas as its own strokeStyle', () => {
   assert.equal(new Set(styles.map((s) => s.toLowerCase())).size, colors.length, 'distinct strokeStyles');
   assert.deepEqual(styles, colors.map((color) => color.css));
 });
+
+test('for a picture file: a given CSS size, a white background first, and no turtle', () => {
+  globalThis.devicePixelRatio = 2;
+  try {
+    // A canvas that is not on the page has no layout size: the size is given.
+    const canvas = fakeCanvas(0, 0);
+    render(canvas, run('fd 100'), { size: { width: 200, height: 100 }, background: '#ffffff', showTurtle: false });
+    assert.equal(canvas.width, 400);
+    assert.equal(canvas.height, 200);
+    const { calls } = canvas.ctx;
+    const fill = calls.findIndex(([n]) => n === 'fillRect');
+    assert.deepEqual(calls[fill], ['fillRect', 0, 0, 400, 200], 'the whole canvas is filled');
+    assert.deepEqual(calls.slice(0, fill).filter(([n]) => n === 'fillStyle=').at(-1), ['fillStyle=', '#ffffff']);
+    assert.ok(fill > calls.findIndex(([n]) => n === 'clearRect'));
+    assert.ok(fill < calls.findIndex(([n]) => n === 'stroke'), 'under the lines');
+    assert.deepEqual(named(calls, 'setTransform').at(-1), ['setTransform', 2, 0, 0, -2, 200, 100]);
+    assert.deepEqual(named(calls, 'lineTo'), [['lineTo', 0, 100]]);
+    assert.equal(named(calls, 'save').length, 0, 'no turtle arrow');
+    assert.equal(named(calls, 'fill').length, 0);
+  } finally {
+    delete globalThis.devicePixelRatio;
+  }
+});

@@ -20,7 +20,9 @@ export function recordingContext() {
   });
 }
 
-// A canvas of the given CSS size; resize() changes the size the layout gives it.
+// A canvas of the given CSS size; resize() changes the size the layout gives it. toBlob calls
+// back later with a stand-in Blob of the type asked for (PNG by default), or with null for a
+// canvas without pixels, as browsers do.
 export function fakeCanvas(width = 400, height = 300) {
   const ctx = recordingContext();
   let size = { width, height };
@@ -31,6 +33,10 @@ export function fakeCanvas(width = 400, height = 300) {
     getBoundingClientRect: () => ({ ...size }),
     getContext: (type) => (type === '2d' ? ctx : null),
     resize(newWidth, newHeight) { size = { width: newWidth, height: newHeight }; },
+    toBlob(callback, type = 'image/png') {
+      const blob = this.width > 0 && this.height > 0 ? new Blob(['fake image'], { type }) : null;
+      setImmediate(() => callback(blob));
+    },
   };
 }
 
@@ -161,6 +167,8 @@ const INDEX_HTML = readFileSync(new URL('../index.html', import.meta.url), 'utf8
 
 // The page index.html, with a fake canvas of the given CSS size. Returns the document and
 // the elements app.js uses: body, #editor, #canvas, #run, #status and #output.
+// document.createElement makes an element off the page (a fake canvas for 'canvas', with no
+// layout size); document.created lists them.
 export function fakeDocument({ width = 400, height = 300, html = INDEX_HTML } = {}) {
   const document = new FakeNode();
   parseInto(document, html);
@@ -172,6 +180,13 @@ export function fakeDocument({ width = 400, height = 300, html = INDEX_HTML } = 
     set: (text) => { titleElement.textContent = text; },
   });
   const canvas = Object.assign(document.querySelector('#canvas'), fakeCanvas(width, height));
+  document.created = [];
+  document.createElement = (tag) => {
+    const element = new FakeElement(null, tag);
+    if (element.tagName === 'CANVAS') Object.assign(element, fakeCanvas(0, 0));
+    document.created.push(element);
+    return element;
+  };
   const [editor, run, status, output] = ['editor', 'run', 'status', 'output'].map((id) => document.querySelector(`#${id}`));
   return { document, body: document.body, editor, canvas, run, status, output };
 }

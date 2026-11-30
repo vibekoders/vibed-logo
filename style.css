@@ -42,9 +42,12 @@ body {
   gap: 12px;
 }
 
-/* Open and Save: quieter than Run, outlined in the panel colours. */
+/* Open, Save, Share, PNG, SVG: quieter than Run, outlined in the panel colours. On a narrow
+   phone the row breaks into lines instead of pushing the last buttons off-screen. */
 .file-tools {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 8px;
 }
 

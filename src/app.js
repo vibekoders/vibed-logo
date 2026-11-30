@@ -1,5 +1,5 @@
 // UI wiring: the editor (kept in localStorage as the child types, or opened from a link), Open,
-// Save and Share, the Run button (and Ctrl+Enter anywhere on the page), the status line
+// Save and Share, PNG and SVG (the drawing as a picture), the Run button (and Ctrl+Enter anywhere on the page), the status line
 // (clicking an error selects its line), the output panel, the canvas and the HU / EN switch.
 // Every UI string comes from i18n.js: index.html marks where each goes (data-i18n,
 // data-i18n-<attribute>).
@@ -9,6 +9,7 @@ import { run } from './interpreter.js';
 import { render } from './render.js';
 import { MAX_LINK_LENGTH, programFromHash, shareLink } from './share.js';
 import { isProgramFileName, loadProgram, programFile, programName, readProgramFile, saveProgram } from './storage.js';
+import { toSVG } from './svg.js';
 
 const editor = document.querySelector('#editor');
 const canvas = document.querySelector('#canvas');
@@ -20,6 +21,10 @@ const fileInput = document.querySelector('#open-file');
 const saveButton = document.querySelector('#save');
 const downloadLink = document.querySelector('#download');
 const shareButton = document.querySelector('#share');
+const pngButton = document.querySelector('#png');
+const svgButton = document.querySelector('#svg');
+// The PNG is drawn here, off the page.
+const picture = document.createElement('canvas');
 const root = document.documentElement;
 const languageButtons = document.querySelectorAll('[data-lang]');
 // The elements whose text, or one of whose attributes, is a UI string; the markup is static.
@@ -140,16 +145,38 @@ async function openChosenFile() {
 }
 
 // Save hands the program to the browser as a download, <name>.logo. The link keeps one
-// object URL alive at a time, so the download never loses its file; the next Save frees it.
+// object URL alive at a time, so the download never loses its file; the next download frees it.
 let downloadUrl = null;
 
-function download() {
-  const file = programFile(editor.value, fileName ?? translate(lang, 'defaultFileName'));
+function download(blob, name) {
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-  downloadUrl = URL.createObjectURL(file);
+  downloadUrl = URL.createObjectURL(blob);
   downloadLink.setAttribute('href', downloadUrl);
-  downloadLink.setAttribute('download', file.name);
+  downloadLink.setAttribute('download', name);
   downloadLink.click();
+}
+
+// The name of the program's files, without the extension: the last opened file's, or a default.
+const baseName = () => fileName ?? translate(lang, 'defaultFileName');
+
+function saveFile() {
+  const file = programFile(editor.value, baseName());
+  download(file, file.name);
+}
+
+// PNG and SVG download the last run's drawing, named like the program. The PNG has the pixels
+// of the canvas on the screen, drawn again on a white background without the turtle on a
+// canvas of its own, so the page does not change; a canvas without pixels gives no file.
+function downloadPNG() {
+  render(picture, result, { size: canvas.getBoundingClientRect(), background: '#ffffff', showTurtle: false });
+  const name = `${baseName()}.png`;
+  picture.toBlob((blob) => {
+    if (blob) download(blob, name);
+  }, 'image/png');
+}
+
+function downloadSVG() {
+  download(new Blob([toSVG(result)], { type: 'image/svg+xml' }), `${baseName()}.svg`);
 }
 
 // Saves at once what was typed since the last save, if anything.
@@ -285,8 +312,10 @@ for (const button of languageButtons) {
 runButton.addEventListener('click', execute);
 openButton.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', openChosenFile);
-saveButton.addEventListener('click', download);
+saveButton.addEventListener('click', saveFile);
 shareButton.addEventListener('click', share);
+pngButton.addEventListener('click', downloadPNG);
+svgButton.addEventListener('click', downloadSVG);
 globalThis.addEventListener('hashchange', followLink);
 editor.addEventListener('input', saveSoon);
 // A reload or a closed tab hides the page first: keep what was typed since the last save.
