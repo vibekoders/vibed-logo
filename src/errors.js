@@ -14,6 +14,7 @@ const messages = {
     notEnoughInputs: ({ name }) => `${name} needs more inputs.`,
     unknownCommand: ({ name }) => `I don't know how to ${name}.`,
     wrongInputType: ({ name, value }) => `${name} doesn't like ${value} as an input.`,
+    notABoolean: ({ name, value }) => `${name} needs true or false here, like the answer to 1 < 2, not ${value}.`,
     notAList: ({ name, value }) => `${name} needs a list of instructions in [ ] here, not ${value}.`,
     unmatchedBracket: ({ bracket }) => ({
       '[': 'This [ is never closed with a ].',
@@ -21,9 +22,10 @@ const messages = {
       '(': 'This ( is never closed with a ).',
       ')': 'This ) has no ( before it.',
     })[bracket],
-    tooDeeplyNested: ({ limit, bracket }) => (bracket === '('
-      ? `Parentheses and lists can only be nested ${limit} deep.`
-      : `Lists can only be nested ${limit} deep.`),
+    tooDeeplyNested: ({ limit, bracket, name }) => {
+      if (name !== undefined) return `Inputs like ${name} inside other inputs can only be nested ${limit} deep.`;
+      return bracket === '(' ? `Parentheses and lists can only be nested ${limit} deep.` : `Lists can only be nested ${limit} deep.`;
+    },
     emptyParentheses: () => 'There is nothing inside these ( ).',
     tooMuchInParentheses: () => 'There is more than one value inside these ( ).',
     unsetVariable: ({ name }) => `:${name} has no value yet.`,

@@ -22,8 +22,23 @@ export const MAX_DEPTH = 500;
 // through every primitive (repeat) on its way to the procedure call.
 const STOP = Symbol('stop');
 
-export function run(source, { maxSteps = MAX_STEPS } = {}) {
+// A random source that gives the same numbers for the same seed (mulberry32): pass it to run()
+// as { random: seededRandom(42) } to make random deterministic, e.g. in tests.
+export function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// random is a function giving numbers from 0 (included) to 1 (excluded), as Math.random does.
+export function run(source, { maxSteps = MAX_STEPS, random = Math.random } = {}) {
   // A mistake in how run() is called is the developer's, not the child's: no LogoError.
+  if (typeof random !== 'function') throw new TypeError(`random must be a function, not ${random}`);
   if (typeof maxSteps !== 'number') throw new TypeError(`maxSteps must be a number, not ${maxSteps}`);
   if (!Number.isSafeInteger(maxSteps) || maxSteps < 0) {
     throw new RangeError(`maxSteps must be a nonnegative safe integer, not ${maxSteps}`);
@@ -34,6 +49,7 @@ export function run(source, { maxSteps = MAX_STEPS } = {}) {
   const bodies = new WeakMap();
   const ctx = {
     turtle,
+    random,
     bodies,
     listValues: new Map(),
     repcounts: [],
@@ -91,10 +107,11 @@ function evaluate(node, ctx) {
   }
   if (node.type === 'infix') {
     let result = evaluate(node.first, ctx);
+    // Where the left operand came from: the first operand, then the operator that gave it.
+    let left = node.first;
     for (const { op, operand, line, col } of node.rest) {
-      // Only the first operand can be something other than a number: later results are sums.
-      const left = number(op, result, node.first);
-      result = arithmetic(op, left, number(op, evaluate(operand, ctx), operand), { line, col });
+      result = infix(op, result, left, operand, ctx, { line, col });
+      left = { line, col };
     }
     return result;
   }
@@ -107,7 +124,7 @@ function evaluate(node, ctx) {
     // A list input must be an instruction list from the program: a list from a variable has
     // no parsed instructions (running those is later work).
     if (!hasType(value, type) || (type === 'list' && !ctx.bodies.has(value))) {
-      const code = type === 'list' ? 'notAList' : 'wrongInputType';
+      const code = type === 'list' ? 'notAList' : type === 'boolean' ? 'notABoolean' : 'wrongInputType';
       throw new LogoError(code, { name: node.name, value: show(value) }, arg);
     }
     return value;
@@ -167,6 +184,28 @@ function number(op, value, node) {
   return value;
 }
 
+// The value of left op right; the right operand is evaluated after the left one is checked.
+function infix(op, left, leftAt, rightNode, ctx, at) {
+  if (op === '=') return truth(equal(left, evaluate(rightNode, ctx)));
+  const a = number(op, left, leftAt);
+  const b = number(op, evaluate(rightNode, ctx), rightNode);
+  if (op === '<') return truth(a < b);
+  if (op === '>') return truth(a > b);
+  return arithmetic(op, a, b, at);
+}
+
+const truth = (value) => (value ? 'true' : 'false');
+
+// As UCBLogo's equalp: numbers by value, words by their characters ignoring case (a number
+// as print writes it, so "3 = 3), lists member by member.
+function equal(a, b) {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => equal(item, b[i]));
+  }
+  if (typeof a === 'number' && typeof b === 'number') return a === b;
+  return show(a).toLowerCase() === show(b).toLowerCase();
+}
+
 function arithmetic(op, left, right, at) {
   if (op === '/' && right === 0) throw new LogoError('divideByZero', { name: op }, at);
   const result = op === '+' ? left + right : op === '-' ? left - right : op === '*' ? left * right : left / right;
@@ -178,5 +217,6 @@ function hasType(value, type) {
   if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (type === 'list') return Array.isArray(value);
   if (type === 'word') return typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value));
+  if (type === 'boolean') return typeof value === 'string' && ['true', 'false'].includes(value.toLowerCase());
   return true;
 }

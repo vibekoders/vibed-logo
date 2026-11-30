@@ -19,26 +19,29 @@ source ─► lexer.js ─► parser.js ─► interpreter.js ─► { turtle, s
 
 - `src/lexer.js`: `tokenize(source)` → tokens `{ type, value, line, col }`; types are
   `number`, `word`, `quoted` (`"red`, value `red`), `variable` (`:side`, value `side`), `[`, `]`,
-  `(`, `)`, `+`, `-`, `*`, `/`. A `-` at the start of a token before a digit is part of a
+  `(`, `)`, `+`, `-`, `*`, `/`, `=`, `<`, `>`. A `-` at the start of a token before a digit is part of a
   negative number; a `-` token with a space before it and none after has `unary: true`
   (UCBLogo's rule, see the lexer's header). `;` starts a comment. Line and col are 1-based; col counts code
   points and CR, LF and CRLF all end a line.
 - `src/parser.js`: `parse(tokens)` → instruction nodes (`call`, `number`, `word`, `variable`,
   `list`, `minus`, `infix`), using the command table for input counts. Every input and every
-  instruction is an infix expression (`*` `/` before `+` `-`, unary minus tightest); an
-  instruction that is not a command call is a runtime `noCommand`. Syntax errors are thrown here, so nothing runs.
+  instruction is an infix expression (`*` `/` before `+` `-` before `=` `<` `>`, unary minus
+  tightest); an instruction that is not a command call is a runtime `noCommand`. Syntax errors are thrown here, so nothing runs.
   The `[ ... ]` given to a `list` input is an instruction list: a `list` node with a `body`
   of parsed instructions, so errors inside it are syntax errors too.
   `to name :input ... end` definitions are collected before parsing (calls may come first);
   a call of a procedure is a `call` node whose `command` is the procedure
   `{ name, params, inputs, outputs: false, body }`. `to` and `end` are keyword entries in the
   command table (no `run`); the parser recognises them by `id`.
-- `src/interpreter.js`: `run(source, { maxSteps })` → `{ turtle: { x, y, heading, visible },
-  segments, output, error }`; `output` is the array of lines `print` wrote. Input types (`number`, `word`, `list`) are checked at run time; a
-  `word` input takes a quoted word or a number. Every primitive
+- `src/interpreter.js`: `run(source, { maxSteps, random })` → `{ turtle: { x, y, heading, visible },
+  segments, output, error }`; `output` is the array of lines `print` wrote. Input types (`number`, `word`, `list`, `boolean`) are checked at run time; a
+  `word` input takes a quoted word or a number, a `boolean` input the word `true` or `false` in
+  any case (else `notABoolean`). Comparisons report the words `true`/`false`. `random` is a
+  function like `Math.random` (default); tests pass `seededRandom(seed)` from the same module
+  so random numbers are deterministic. Every primitive
   call, reporters included, is a step; more than `maxSteps` (default 1,000,000; a bad value
   throws `TypeError`/`RangeError`) stops the run with `tooLong`.
-  Primitives get `ctx = { turtle, runList(list), repcounts, variables, output, stop() }`: run an
+  Primitives get `ctx = { turtle, runList(list), repcounts, variables, output, stop(), random() }`: run an
   instruction list with `ctx.runList(list)`, never by walking the parse tree themselves;
   `variables` is a `Map` keyed by `foldName(name)`, so variable names fold like command names.
   It always holds the innermost binding: a procedure call binds its inputs there and puts the

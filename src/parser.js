@@ -22,18 +22,20 @@
 // A definition (to name :input ... end) is not an instruction: its body goes into the
 // procedure, which every call of it shares.
 // Expressions follow UCBLogo: * and / bind tighter than + and -, a unary minus tighter than
-// both, and a command's inputs are whole expressions (fd :side * 2). A minus sign is unary
-// when no complete expression comes before it, or when the lexer marked it unary (fd 3 -:a).
+// both, the comparisons = < > looser than all of them (1 + 1 = 2), and a command's inputs are
+// whole expressions (fd :side * 2). A minus sign is unary when no complete expression comes
+// before it, or when the lexer marked it unary (fd 3 -:a).
 
 import { commands, findCommand } from './commands.js';
 import { LogoError } from './errors.js';
 import { foldName } from './names.js';
 
-// Lists and parentheses deeper than this (together) are a syntax error, so deep nesting cannot
-// overflow the stack.
+// Lists, parentheses and reporters used as inputs (random random 5) deeper than this (together)
+// are a syntax error, so deep nesting cannot overflow the stack.
 export const MAX_NESTING = 100;
 
-const LEVELS = [['+', '-'], ['*', '/']];
+// From the loosest to the tightest: comparisons, then + -, then * /.
+const LEVELS = [['=', '<', '>'], ['+', '-'], ['*', '/']];
 // The tokens that make one word in a list used as data when they touch: [2+3], [fd -:a],
 // [a(b)], [Hello,]. As in UCBLogo, only spaces and brackets end a word inside a list.
 const JOINS = new Set(['number', 'word', 'quoted', 'variable', 'punctuation', '(', ')', ...LEVELS.flat()]);
@@ -57,7 +59,8 @@ export function parse(tokens) {
 
   function enter(token) {
     if (++depth > MAX_NESTING) {
-      const params = token.type === '(' ? { limit: MAX_NESTING, bracket: '(' } : { limit: MAX_NESTING };
+      const params = token.type === '(' ? { limit: MAX_NESTING, bracket: '(' }
+        : token.type === 'word' ? { limit: MAX_NESTING, name: token.value } : { limit: MAX_NESTING };
       throw new LogoError('tooDeeplyNested', params, token);
     }
   }
@@ -137,7 +140,12 @@ export function parse(tokens) {
         if (type === 'list') throw new LogoError('notAList', { name: caller.value, value: token.value }, token);
         throw new LogoError('notAReporter', { name: token.value, caller: caller.value }, token);
       }
-      return parseCall(token);
+      if (!caller) return parseCall(token);
+      // random random ... 5: each reporter used as an input nests one deeper.
+      enter(token);
+      const node = parseCall(token);
+      depth--;
+      return node;
     }
     // "red as an input is the word red.
     const nodeType = token.type === 'quoted' ? 'word' : token.type;

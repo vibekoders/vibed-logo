@@ -5,20 +5,25 @@
 //   id       stable internal name
 //   names    { en: [...], hu: [...] }, the long name first; matched case- and accent-insensitively
 //   inputs   [{ type, name: { en, hu } }], type is 'number', 'word' (a quoted word such as
-//            "red, or a number), 'list' (an instruction list) or 'any' (any value)
+//            "red, or a number), 'list' (an instruction list), 'boolean' (the word true or
+//            false, in any case, as = < > report them) or 'any' (any value)
 //   outputs  false for commands, or the type of the value a reporter outputs
 //   doc      { en, hu }, one line
 //   example  { en, hu }, a program that runs without errors
 //   run      (ctx, args) => value, ctx is { turtle, runList(list), repcounts, variables, output,
-//            stop() } (repcounts: the round of each running repeat, innermost last; variables:
-//            values by foldName() of the name; output: the lines printed so far; stop() returns
-//            from the running procedure). The keywords to and end have no run: the parser
-//            reads them.
+//            stop(), random() } (repcounts: the round of each running repeat, innermost last;
+//            variables: values by foldName() of the name; output: the lines printed so far;
+//            stop() returns from the running procedure; random() gives a number from 0 up to,
+//            not including, 1, as Math.random does). The keywords to and end have no run: the
+//            parser reads them.
 
 import { findColor } from './colors.js';
 import { LogoError, show } from './errors.js';
 import { isVariableName } from './lexer.js';
 import { foldName } from './names.js';
+
+// The largest input of random: seededRandom gives multiples of 2^-32, Math.random finer ones.
+const MAX_RANDOM = 2 ** 32;
 
 export const commands = [
   {
@@ -215,6 +220,64 @@ export const commands = [
     },
   },
   {
+    id: 'if',
+    names: { en: ['if'], hu: ['ha'] },
+    inputs: [
+      { type: 'boolean', name: { en: 'condition', hu: 'feltétel' } },
+      { type: 'list', name: { en: 'instructions', hu: 'utasítások' } },
+    ],
+    outputs: false,
+    doc: {
+      en: 'Runs the instructions in the brackets only if the condition is true, e.g. 1 < 2.',
+      hu: 'Csak akkor hajtja végre a szögletes zárójelben lévő utasításokat, ha a feltétel igaz (true), például 1 < 2.',
+    },
+    example: { en: 'if 1 < 2 [forward 100]', hu: 'ha 1 < 2 [előre 100]' },
+    run: (ctx, [condition, list]) => {
+      if (isTrue(condition)) ctx.runList(list);
+    },
+  },
+  {
+    id: 'ifelse',
+    names: { en: ['ifelse'], hu: ['hakülönben'] },
+    inputs: [
+      { type: 'boolean', name: { en: 'condition', hu: 'feltétel' } },
+      { type: 'list', name: { en: 'if true', hu: 'ha igaz' } },
+      { type: 'list', name: { en: 'if false', hu: 'ha hamis' } },
+    ],
+    outputs: false,
+    doc: {
+      en: 'Runs the first instructions if the condition is true, the second ones if it is false.',
+      hu: 'Ha a feltétel igaz (true), az első utasításokat hajtja végre, ha hamis (false), a másodikakat.',
+    },
+    example: {
+      en: 'ifelse 1 = 2 [forward 100] [right 90 forward 50]',
+      hu: 'hakülönben 1 = 2 [előre 100] [jobbra 90 előre 50]',
+    },
+    run: (ctx, [condition, ifTrue, ifFalse]) => ctx.runList(isTrue(condition) ? ifTrue : ifFalse),
+  },
+  {
+    id: 'random',
+    names: { en: ['random'], hu: ['véletlen'] },
+    inputs: [{ type: 'number', name: { en: 'count', hu: 'szám' } }],
+    outputs: 'number',
+    doc: {
+      en: 'Outputs a whole number chosen at random from 0 up to one less than the given number.',
+      hu: 'Egy véletlenszerű egész számot ad 0-tól a megadott számnál eggyel kisebbig.',
+    },
+    example: {
+      en: 'repeat 10 [forward random 50 right 90]',
+      hu: 'ismételd 10 [előre véletlen 50 jobbra 90]',
+    },
+    run: ({ random }, [count]) => {
+      // Above 2^32 seededRandom (32 bits) could not reach every whole number below count.
+      if (!Number.isInteger(count) || count < 1 || count > MAX_RANDOM) {
+        throw new LogoError('wrongInputType', { value: show(count) });
+      }
+      // min: a random source that gives exactly 1 must not give count.
+      return Math.min(Math.floor(random() * count), count - 1);
+    },
+  },
+  {
     id: 'make',
     names: { en: ['make'], hu: ['legyen'] },
     inputs: [
@@ -297,6 +360,11 @@ export const commands = [
 ];
 
 export { foldName };
+
+// A 'boolean' input is the word true or false, in any case (the interpreter checks which).
+function isTrue(condition) {
+  return condition.toLowerCase() === 'true';
+}
 
 const byFoldedName = new Map();
 for (const command of commands) {

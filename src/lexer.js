@@ -1,7 +1,7 @@
 import { LogoError } from './errors.js';
 
 // Turns source text into tokens: numbers, words, quoted words ("red), variables (:side, value
-// side), [ ], ( ) and the infix operators + - * /. Every token has a 1-based line and col; col
+// side), [ ], ( ) and the infix operators + - * / = < >. Every token has a 1-based line and col; col
 // counts characters (code points), and CR, LF and CRLF all end a line.
 //
 // The minus sign follows UCBLogo: -10 at the start of a token is a negative number (fd -10,
@@ -93,7 +93,7 @@ export function tokenize(source) {
           : { type: 'word', value: text, line, col });
         col += i - start;
       }
-    } else if ('()+-*/'.includes(ch)) {
+    } else if ('()+-*/=<>'.includes(ch)) {
       const token = { type: ch, value: ch, line, col };
       if (ch === '-' && atTokenStart(i) && i + 1 < chars.length && !/\s/.test(chars[i + 1])) token.unary = true;
       tokens.push(token);

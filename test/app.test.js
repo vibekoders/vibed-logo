@@ -185,6 +185,17 @@ test('an error shows the line and an English message in the status line', async 
   assert.equal(status.classList.contains('error'), false);
 });
 
+test('the fractal tree from #8 draws on the page, its trunk first', async () => {
+  const page = await openPage();
+  page.layout();
+  page.editor.value = 'tanuld fa :n\n  ha :n < 5 [állj]\n  e :n b 30 fa :n * 0.7\n  j 60 fa :n * 0.7\n  b 30 h :n\nvége\nfa 80';
+  page.run.click();
+  assert.equal(page.status.textContent, 'Kész!');
+  const drawn = lines(page.canvas);
+  assert.equal(drawn.length, 510);
+  assert.deepEqual(drawn[0], [0, 0, 0, 80], 'the trunk goes straight up from home');
+});
+
 test('an unknown colour lists the valid colour names in the UI language, Hungarian', async () => {
   const { editor, run, status } = await openPage();
   editor.value = 'fd 10\ntsz "nincsilyen';

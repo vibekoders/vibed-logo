@@ -166,3 +166,13 @@ test('a quote followed by a delimiter or the end is the empty quoted word', () =
     { type: 'quoted', value: '', line: 2, col: 1 },
   ]);
 });
+
+test('= < > are operator tokens; a minus sign after one is still unary', () => {
+  assert.deepEqual(tokenize('if :n<5 [stop]').map(({ type, value }) => [type, value]), [
+    ['word', 'if'], ['variable', 'n'], ['<', '<'], ['number', 5], ['[', '['], ['word', 'stop'], [']', ']'],
+  ]);
+  assert.deepEqual(tokenize('1 = -1 > 2').map(({ type, value }) => [type, value]), [
+    ['number', 1], ['=', '='], ['number', -1], ['>', '>'], ['number', 2],
+  ]);
+  assert.deepEqual(tokenize('"a=b').map(({ type, value }) => [type, value]), [['quoted', 'a=b']]);
+});
